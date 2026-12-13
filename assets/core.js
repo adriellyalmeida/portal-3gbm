@@ -345,7 +345,17 @@
   }
 
   /* P.boot({modulo, titulo, sub, inicio(main)}) */
+  /* se a folha de estilo não carregou (cópia antiga ou falha durante uma publicação), carrega de novo */
+  function garantirEstilo(tent = 0) {
+    const ok = () => getComputedStyle(document.documentElement).getPropertyValue("--brand").trim();
+    setTimeout(() => {
+      if (ok() || tent > 2) return;
+      document.head.append(P.h("link", { rel: "stylesheet", href: ROOT + "assets/portal.css?r=" + Date.now() }));
+      garantirEstilo(tent + 1);
+    }, tent ? 3000 : 1500);
+  }
   P.boot = async function (opt) {
+    garantirEstilo();
     try { P.db = P.DEMO ? await demoInit() : await fbInit(); }
     catch (er) { document.body.textContent = "Não foi possível conectar. Verifique a internet e recarregue a página. (" + er.message + ")"; return; }
     let iniciou = false;

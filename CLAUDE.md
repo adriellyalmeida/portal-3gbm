@@ -7,7 +7,7 @@ Guia para o Claude trabalhar neste repositório. Responda em português.
 - **Independente** do site da escala de oficiais (`escala-3gbm`): outro repositório e outro projeto Firebase. Unificar só quando houver aprovação.
 - Um módulo por pasta (`/livro-de-partes/`, depois `/escalas/`, `/extras/`, `/notificacoes/`, `/mapas/`). Caminhos sempre relativos, para funcionar no GitHub Pages e num domínio próprio.
 - `assets/core.js`: banco (Firebase compat 10.12.2 via gstatic, ou **modo demonstração** em IndexedDB quando `firebase-config.js` está vazio), login, primeiro acesso, cabeçalho, utilitários (`P.*`). Todo módulo carrega `core.js` e chama `P.boot({modulo, titulo, inicio})`.
-- As páginas carregam `assets/*` e `firebase-config.js` com `?v=AAAAMMDDx`: troque a versão em todos os `index.html` a cada publicação, senão o navegador usa os arquivos antigos (o GitHub Pages guarda em cache por 10 min).
+- As páginas carregam `assets/*` e `firebase-config.js` com `?v=AAAAMMDDx`: troque a versão em todos os `index.html` a cada publicação (o core.js ainda recarrega o CSS se ele não aplicar), senão o navegador usa os arquivos antigos (o GitHub Pages guarda em cache por 10 min).
 - Bibliotecas de PDF ficam em `assets/vendor/` (jsPDF 2.5.1, jspdf-autotable 3.8.2, pdf-lib 1.17.1), não em CDN.
 - Arquivos (anexos e PDFs) ficam no Firestore em pedaços: `arquivos/{id}` + `arquivos/{id}/c/{n}` (base64, 700 mil caracteres por pedaço). Sem Storage (plano gratuito).
 - A segurança está em `firestore.rules`. O e-mail da administração é um marcador no repositório e só é colado no console. **Nunca** coloque e-mails, nomes reais, MF, RPs ou dados do serviço no repositório (é público). Os usuários do modo demonstração são fictícios.
