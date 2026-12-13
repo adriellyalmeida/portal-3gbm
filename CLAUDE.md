@@ -13,7 +13,7 @@ Guia para o Claude trabalhar neste repositório. Responda em português.
 - Ao mudar permissões, altere `firestore.rules` e avise a administração para colar a nova versão no console.
 
 ## Perfis
-- `usuarios/{uid}`: `posto`, `quadro`, `guerra`, `nome`, `email`, `ativo`, `trocarSenha`, `admin`, `b1`.
+- `usuarios/{uid}`: `posto`, `quadro`, `guerra`, `nome`, `email`, `ativo`, `trocarSenha`, `admin`, `b1`, `auxAdm`. Lido por todos os ativos: dados pessoais ficam no pecúlio.
 - **Administração** (`admin`): tudo; vê todo o livro, dá ciente e visto, configura o livro.
 - **B1** (`b1`): cadastra o efetivo e cria logins; designa o serviço do dia. Não lê o conteúdo das partes.
 - **Aux. administrativo** (`auxAdm`, ex.: voluntário civil, posto `VOL CIVIL`): usa só o módulo Alterações.
@@ -37,6 +37,11 @@ Guia para o Claude trabalhar neste repositório. Responda em português.
 - Memorando e Cópia autêntica geram PDF no modelo do 3º GBM com os dados da parte e do item, numerados por ano em `config/numMemorando` e `config/numCopia` (próximo nº ajustável em Configurações). Emitente, destinatário padrão da cópia e rodapé ficam em `config/livro` (`docEmitente`, `copiaDestino`, `docRodape`), preenchidos na tela Configurações do site, nunca no repositório.
 - No livro digital: `partes.providencias` = {idDoItem: [providências]}, só a administração edita; o ciente continua em `cientes`. Quem está na parte vê os dois.
 - A classificação e os padrões do livro ficam em `assets/livro-comum.js` (`LC`), usado pelos dois módulos. O Banco de dados do livro também mostra esses lançamentos ("livro físico").
+
+## Pecúlio (`/peculio/`, B1 e administração)
+- `peculio/{id}`: `antiguidade`, `posto`, `quadro`, `guerra`, `nome`, `situacao`, `mf` (0000000/0), `cpf` (com dígito verificador), `rg`, `telefone` ((91) 90000-0000), `email`, endereço em campos (`cep`, `logradouro`, `numero`, `complemento`, `bairro`, `cidade`, `uf`), `nascimento`/`inclusao`/`promocao` (AAAA-MM-DD), `obs`, `uid` (login em `usuarios`), `orig` (valor da planilha de cada campo que ficou em branco por estar fora do padrão).
+- `assets/efetivo.js` (`EF`): lê o CSV do pecúlio (colunas pelo título), padroniza, deixa em branco o que precisa de correção (inclusive repetidos entre militares e datas incoerentes) e importa: atualiza o pecúlio sem apagar o que já foi corrigido e cria ou liga o login. O mesmo importador está em "Efetivo e acessos".
+- Dados pessoais: **nunca** no repositório (nem planilha de teste). Só B1 e administração leem (`firestore.rules`).
 
 ## Testar
 - Modo demonstração: deixe `firebase-config.js` vazio e sirva a pasta (`python3 -m http.server`). "Zerar demonstração" limpa os dados.

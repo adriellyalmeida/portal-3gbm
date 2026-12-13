@@ -10,6 +10,7 @@
 </head><body>
 <script src="firebase-config.js"></script>
 <script src="assets/core.js"></script>
+<script src="assets/efetivo.js"></script>
 <script>
 /* Página inicial do portal: "meu serviço", módulos e cadastro do efetivo (B1/administração). */
 const { h } = P;
@@ -39,6 +40,7 @@ async function telaInicio(main) {
     h("div", { class: "tile off" }, h("b", {}, "Escalas"), h("span", { class: "muted small" }, "Em breve")),
     h("div", { class: "tile off" }, h("b", {}, "Extras"), h("span", { class: "muted small" }, "Em breve")),
     h("div", { class: "tile off" }, h("b", {}, "Notificações"), h("span", { class: "muted small" }, "Em breve")),
+    P.isB1() ? h("a", { class: "tile", href: "peculio/" }, h("b", {}, "Pecúlio"), h("span", { class: "muted small" }, "Dados do efetivo: documentos, contato, endereço e datas.")) : null,
     P.isB1() ? h("a", { class: "tile", href: "#/usuarios" }, h("b", {}, "Efetivo e acessos"), h("span", { class: "muted small" }, "Cadastrar militares e criar logins.")) : null);
   main.append(tiles);
 
@@ -68,7 +70,7 @@ async function telaInicio(main) {
 async function telaUsuarios(main) {
   main.append(h("div", { class: "row spread" }, h("h2", {}, "Efetivo e acessos"), h("a", { class: "btn", href: "#" }, "Voltar")));
   const lista = h("section", { class: "panel" }, h("p", { class: "muted" }, "Carregando…"));
-  main.append(formUsuario(null, () => render()), formImportar(() => render()), lista);
+  main.append(formUsuario(null, () => render()), EF.formImportar(() => render()), lista);
   async function render() {
     const us = (await P.db.list("usuarios")).sort(P.ordemMil);
     lista.innerHTML = "";
@@ -147,45 +149,8 @@ function formUsuario(_, pronto) {
       h("p", { class: "small muted" }, "No primeiro acesso o militar confere os dados e troca a senha."),
       h("div", {}, h("button", { class: "primary" }, "Criar acesso"))));
 }
-async function criar(d, senha) {
-  const email = d.email.trim().toLowerCase();
-  const ja = await P.db.list("usuarios", [["email", "==", email]]);
-  if (ja.length) throw new Error("Já existe usuário com o e-mail " + email);
-  const uid = await P.db.criarConta(email, senha);
-  await P.db.set("usuarios", uid, { email, posto: d.posto, quadro: d.quadro || "", guerra: d.guerra, nome: d.nome || "",
-    b1: !!d.b1, auxAdm: !!d.auxAdm, admin: P.isAdmin() && !!d.admin, ativo: true, trocarSenha: true, criadoEm: P.agora(), criadoPor: P.me.id });
-}
-function msgErro(er) {
-  const c = er.code || "";
-  if (c.includes("email-already-in-use")) return "Este e-mail já tem login no Firebase.";
-  if (c.includes("invalid-email")) return "E-mail inválido.";
-  if (c.includes("permission")) return "Sem permissão para esta ação.";
-  return er.message || String(er);
-}
-function formImportar(pronto) {
-  const ta = h("textarea", { rows: 6, placeholder: "SD;BM;Fulano;Fulano de Tal da Silva;fulano@email.com\n2º SGT;BM;Beltrano;Beltrano Souza;beltrano@email.com" });
-  const senha = h("input", { value: "3gbm" + Math.floor(1000 + Math.random() * 9000) });
-  const log = h("div", { class: "small", style: "white-space:pre-wrap" });
-  return h("details", { class: "sec" }, h("summary", {}, "+ Importar vários (copiar da planilha)"),
-    h("div", { class: "body" },
-      h("p", { class: "small muted" }, "Uma linha por militar, colunas separadas por ponto e vírgula ou tabulação (dá para copiar direto do Excel): posto ; quadro ; nome de guerra ; nome completo ; e-mail. Todos recebem a mesma senha provisória e trocam no primeiro acesso."),
-      ta, h("label", { class: "f", style: "max-width:260px" }, "Senha provisória comum", senha),
-      h("div", {}, h("button", { class: "primary", onclick: async (ev) => {
-        const linhas = ta.value.split(/\n/).map((l) => l.split(/;|\t/).map((x) => x.trim())).filter((c) => c.length >= 5 && c[4]);
-        if (!linhas.length) return P.toast("Nenhuma linha válida (são 5 colunas).", true);
-        if (senha.value.length < 6) return P.toast("Senha provisória com pelo menos 6 caracteres.", true);
-        ev.target.disabled = true; log.textContent = "";
-        let ok = 0;
-        for (const [posto, quadro, guerra, nome, email] of linhas) {
-          const pu = posto.toUpperCase().replace(/^(\d)[°O]?\s*/, "$1º ");
-          try { await criar({ posto: pu, quadro, guerra, nome, email }, senha.value); ok++; log.textContent += "✓ " + pu + " " + guerra + "\n"; }
-          catch (er) { log.textContent += "✗ " + guerra + ": " + msgErro(er) + "\n"; }
-        }
-        log.textContent += `\n${ok} de ${linhas.length} criados. Senha provisória: ${senha.value}`;
-        ev.target.disabled = false; P.usuarios(true); pronto();
-      } }, "Importar")), log));
-}
-
+const criar = (d, senha) => EF.criarAcesso(d, senha);
+const msgErro = (er) => EF.msgErro(er);
 P.boot({ modulo: "inicio", titulo: "Portal 3º GBM", inicio });
 </script>
 </body></html>

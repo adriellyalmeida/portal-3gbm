@@ -6,6 +6,7 @@ Portal interno do 3º Grupamento Bombeiro Militar (CBMPA, Ananindeua), com login
 |---|---|---|
 | `/` | Início (meu serviço, efetivo e acessos) | pronto |
 | `/livro-de-partes/` | Livro de Partes digital, com assinatura gov.br | pronto |
+| `/peculio/` | Pecúlio do efetivo (B1 e administração): importação da planilha, campos padronizados, edição e criação dos logins | pronto |
 | `/alteracoes/` | Lançamento manual das participações do livro físico, com modelos do livro e providências: ciente, despacho, memorando e cópia autêntica em PDF (teste) | pronto |
 | `/escalas/`, `/extras/`, `/notificacoes/`, `/mapas/` | — | próximas etapas |
 

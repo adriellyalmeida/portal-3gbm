@@ -65,6 +65,12 @@ service cloud.firestore {
       allow delete: if admin();
     }
 
+    // pecúlio (dados pessoais do efetivo): só B1 e administração
+    match /peculio/{id} {
+      allow read, create, update: if b1();
+      allow delete: if admin();
+    }
+
     // alterações lançadas à mão pelo aux. administrativo (módulo Alterações); o Of de Dia da parte lê as suas
     match /alteracoes/{id} {
       allow read: if auxAdm() || (ativo() && resource.data.get('ofDiaUid', '') == request.auth.uid);

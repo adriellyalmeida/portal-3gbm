@@ -270,6 +270,7 @@
     { id: "inicio", nome: "Início", href: "" },
     { id: "livro", nome: "Livro de Partes", href: "livro-de-partes/" },
     { id: "alteracoes", nome: "Alterações", href: "alteracoes/", pode: () => P.isAuxAdm() },
+    { id: "peculio", nome: "Pecúlio", href: "peculio/", pode: () => P.isB1() },
   ];
 
   function shell(modulo, titulo, sub) {
