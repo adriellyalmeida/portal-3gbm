@@ -9,6 +9,7 @@ service cloud.firestore {
     function me() { return get(uref()).data; }
     function ativo() { return hasUser() && me().get('ativo', true) == true && me().get('trocarSenha', false) == false; }
     function admin() { return ativo() && me().get('admin', false) == true; }
+    function auxAdm() { return ativo() && (me().get('auxAdm', false) == true || me().get('admin', false) == true); }
     function b1() { return ativo() && (me().get('b1', false) == true || me().get('admin', false) == true); }
     function muda() { return request.resource.data.diff(resource.data).affectedKeys(); }
     function svRef(d) { return /databases/$(db)/documents/servico/$(d); }
@@ -61,6 +62,12 @@ service cloud.firestore {
             && muda().hasOnly(['status', 'pdf', 'versao', 'historico', 'atualizadoEm', 'atualizadoPor']))
         ));
       allow delete: if admin();
+    }
+
+    // alterações lançadas à mão pelo aux. administrativo (módulo Alterações)
+    match /alteracoes/{id} {
+      allow read, create, update: if auxAdm();
+      allow delete: if admin() || (auxAdm() && resource.data.criadoPor == request.auth.uid);
     }
 
     // arquivos (anexos e PDFs), guardados em pedaços na subcoleção c

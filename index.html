@@ -34,6 +34,8 @@ async function telaInicio(main) {
   const tiles = h("div", { class: "tiles" },
     h("a", { class: "tile", href: "livro-de-partes/" }, h("b", {}, "Livro de Partes"),
       h("span", { class: "muted small" }, P.isAdmin() ? "Todas as partes, visto e arquivo em PDF." : "Partes em que você está de serviço.")),
+    P.isAuxAdm() ? h("a", { class: "tile", href: "alteracoes/" }, h("b", {}, "Alterações"),
+      h("span", { class: "muted small" }, "Lançamento das participações do livro, providências e filtros.")) : null,
     h("div", { class: "tile off" }, h("b", {}, "Escalas"), h("span", { class: "muted small" }, "Em breve")),
     h("div", { class: "tile off" }, h("b", {}, "Extras"), h("span", { class: "muted small" }, "Em breve")),
     h("div", { class: "tile off" }, h("b", {}, "Notificações"), h("span", { class: "muted small" }, "Em breve")),
@@ -80,6 +82,7 @@ async function telaUsuarios(main) {
           h("td", {}, h("b", {}, P.nomeMil(u)), h("div", { class: "small muted" }, u.nome || "")),
           h("td", { class: "small" }, u.email),
           h("td", {}, u.admin ? h("span", { class: "chip red" }, "Adm") : null, " ", u.b1 ? h("span", { class: "chip info" }, "B1") : null, " ",
+            u.auxAdm ? h("span", { class: "chip warn" }, "Aux adm") : null, " ",
             u.ativo === false ? h("span", { class: "chip" }, "Inativo") : u.trocarSenha ? h("span", { class: "chip warn" }, "1º acesso") : h("span", { class: "chip ok" }, "Ativo")),
           h("td", {}, h("button", { class: "ghost", onclick: () => editar(u) }, "Editar"))));
     };
@@ -97,7 +100,7 @@ async function telaUsuarios(main) {
     if (r !== "ok") return;
     const d = f.dados();
     if (!d.guerra || !d.posto) return P.toast("Posto e nome de guerra são obrigatórios.", true);
-    const patch = { posto: d.posto, quadro: d.quadro, guerra: d.guerra, nome: d.nome, b1: d.b1, ativo: f.ativo.checked };
+    const patch = { posto: d.posto, quadro: d.quadro, guerra: d.guerra, nome: d.nome, b1: d.b1, auxAdm: d.auxAdm, ativo: f.ativo.checked };
     if (P.isAdmin()) patch.admin = d.admin;
     await P.db.update("usuarios", u.id, patch);
     P.toast("Salvo."); P.usuarios(true); render();
@@ -109,8 +112,9 @@ function campos(u) {
   const posto = h("select", {}, h("option", { value: "" }, "—"), P.POSTOS.map((p) => h("option", { value: p }, p)));
   posto.value = u.posto || "";
   const quadro = h("input", { value: u.quadro || "", placeholder: "QOBM, BM, BM RR…" });
-  posto.onchange = () => { if (!quadro.value) quadro.value = P.ehOficial({ posto: posto.value }) ? "QOBM" : "BM"; };
+  posto.onchange = () => { if (!quadro.value && posto.value !== "VOL CIVIL") quadro.value = P.ehOficial({ posto: posto.value }) ? "QOBM" : "BM"; };
   const guerra = h("input", { value: u.guerra || "" }), nome = h("input", { value: u.nome || "" });
+  const auxAdm = h("input", { type: "checkbox", checked: u.auxAdm });
   const b1 = h("input", { type: "checkbox", checked: u.b1 }), admin = h("input", { type: "checkbox", checked: u.admin, disabled: !P.isAdmin() });
   const ativo = h("input", { type: "checkbox", checked: u.ativo !== false });
   return {
@@ -118,8 +122,9 @@ function campos(u) {
     el: [h("label", { class: "f" }, "Posto/graduação", posto), h("label", { class: "f" }, "Quadro", quadro),
       h("label", { class: "f" }, "Nome de guerra", guerra), h("label", { class: "f" }, "Nome completo", nome),
       h("label", { class: "ck" }, b1, "B1 (cadastra efetivo e designa o serviço)"),
+      h("label", { class: "ck" }, auxAdm, "Aux. administrativo (lança alterações e providências)"),
       h("label", { class: "ck" }, admin, "Administração (vê todo o livro e dá o visto)")],
-    dados: () => ({ posto: posto.value, quadro: quadro.value.trim(), guerra: guerra.value.trim(), nome: nome.value.trim(), b1: b1.checked, admin: admin.checked }),
+    dados: () => ({ posto: posto.value, quadro: quadro.value.trim(), guerra: guerra.value.trim(), nome: nome.value.trim(), b1: b1.checked, auxAdm: auxAdm.checked, admin: admin.checked }),
   };
 }
 function formUsuario(_, pronto) {
@@ -148,7 +153,7 @@ async function criar(d, senha) {
   if (ja.length) throw new Error("Já existe usuário com o e-mail " + email);
   const uid = await P.db.criarConta(email, senha);
   await P.db.set("usuarios", uid, { email, posto: d.posto, quadro: d.quadro || "", guerra: d.guerra, nome: d.nome || "",
-    b1: !!d.b1, admin: P.isAdmin() && !!d.admin, ativo: true, trocarSenha: true, criadoEm: P.agora(), criadoPor: P.me.id });
+    b1: !!d.b1, auxAdm: !!d.auxAdm, admin: P.isAdmin() && !!d.admin, ativo: true, trocarSenha: true, criadoEm: P.agora(), criadoPor: P.me.id });
 }
 function msgErro(er) {
   const c = er.code || "";

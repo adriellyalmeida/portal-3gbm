@@ -10,84 +10,24 @@
     assinada: ["Aguardando visto", "red"], visada: ["Concluída", "ok"],
   };
   const ETAPAS = [["aberta", "Adjunto redige"], ["revisao", "Of de Dia revisa"], ["fechada", "Assinatura gov.br"], ["assinada", "Visto"], ["visada", "Concluída"]];
-  const CFG_PADRAO = {
-    cidade: "Ananindeua-PA",
-    destinatario: "Subcomandante do 3º GBM",
-    funcoes: ["Of de Dia e Cmt do SOS", "Adjunto e Fiscal de Dia", "Chefe GU de Incêndio", "Chefe GU de Salvamento", "Condutor ABT 49", "Condutor AT 15", "Condutor AR 132",
-      "Condutor UR", "Auxiliar ATP", "Componente ABT 1", "Componente ABT 2", "Componente ABT 3", "Componente AR 1", "Componente AR 2", "Socorrista UR 1", "Socorrista UR 2"],
-    viaturas: ["ABT 49", "AT 15", "AR 132", "AR 96", "APS 98", "UR 112"],
-    radios: [["", "Of de Dia e Cmt do SOS"], ["", "Adjunto e Fiscal de Dia"], ["", "Chefe da Guarnição"], ["", "Condutor ABT 49"], ["", "Condutor AT 15"], ["", "Condutor UR"], ["", "Comunicação"], ["", "Ponto a ponto"]].map(([rp, destino]) => ({ rp, destino })),
-    situacoesRadio: ["Recolhido", "À disposição do Of de Dia", "Base, bateria e microfone"],
-    armamento: [{ qtd: 1, desc: "Pistola Taurus PT840" }, { qtd: 50, desc: "Munição PT840" }, { qtd: 3, desc: "Carregadores" }, { qtd: 1, desc: "Colete balístico" }],
-    tiposDoc: [
-      { s: "mapa de atividade diária", p: "mapas de atividade diária", f: false },
-      { s: "mapa de controle", p: "mapas de controle", f: false },
-      { s: "autorização de serviço", p: "autorizações de serviço", f: true },
-      { s: "permuta de serviço", p: "permutas de serviço", f: true },
-      { s: "ticket de abastecimento de combustível", p: "tickets de abastecimento de combustível", f: false },
-      { s: "ficha de APH", p: "fichas de APH", f: true },
-      { s: "outro documento", p: "outros documentos", f: false },
-    ],
-    tiposAlteracao: ["Substituição", "Abastecimento", "Reforço da guarda", "Avaria / manutenção de viatura", "Material e equipamento",
-      "Deslocamento / apresentação", "Informe", "Outros"],
-  };
+  const CFG_PADRAO = LC.CFG_PADRAO;
   let CFG = CFG_PADRAO;
   const PAPEL = { ofDia: "Oficial de Dia", adjunto: "Adjunto", auxiliar: "Auxiliar" };
 
-  /* ---------- classificação das alterações (banco de dados) ----------
-     Cada participação tem tipo de alteração (cat), viaturas (vtrs) e militares (mils).
-     O que não foi marcado à mão é deduzido do texto, então partes antigas também entram nos filtros. */
-  const CAT_TIPO = { substituicao: "Substituição", abastecimento: "Abastecimento", reforco: "Reforço da guarda" };
-  const semAcento = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  const normVtr = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim().replace(/^([A-Z]+)\s*(\d+)$/, "$1 $2");
-  const REGRAS_CAT = [
-    [/abasteci/, "Abastecimento"], [/substitui/, "Substituição"], [/reforco da guarda/, "Reforço da guarda"],
-    [/avaria|quebr|defeit|manutenc|oficina|pane|danific|rasgad|vazament|nao funciona|cman/, "Avaria / manutenção de viatura"],
-    [/recolhid|entreg|material|equipament|cautel|devolu|recebid/, "Material e equipamento"],
-    [/desloc|apresent|compareceu/, "Deslocamento / apresentação"],
-  ];
+  /* classificação das alterações: assets/livro-comum.js (compartilhada com o módulo Alterações) */
+  const { semAcento, normVtr } = LC;
+  const classificar = (it) => LC.classificar(it);
+  const chipsClass = (c) => LC.chips(c);
   let USERS = [];
-  function detectarVtrs(txt) {
-    const out = new Set(), t = String(txt || "").toUpperCase();
-    for (const v of CFG.viaturas) {
-      const m = normVtr(v).match(/^([A-Z]+) (\d+)$/);
-      if (m && new RegExp(`\\b${m[1]}\\s*-?\\s*${m[2]}\\b`).test(t)) out.add(m[1] + " " + m[2]);
-    }
-    for (const m of t.matchAll(/\b(ABTS|ABT|ATP|AT|AR|APS|UR|AF|ASE|AEM|ABS|AV)\s*-?\s*(\d{2,3})\b/g)) out.add(m[1] + " " + m[2]);
-    return [...out];
-  }
-  function detectarMils(txt) {
-    const t = " " + semAcento(txt).replace(/[^a-z0-9]+/g, " ") + " ";
-    return USERS.filter((u) => { const g = semAcento(u.guerra).replace(/[^a-z0-9]+/g, " ").trim(); return g.length >= 3 && t.includes(" " + g + " "); }).map(P.nomeMil);
-  }
-  function classificar(it) {
-    const d = it.dados || {}, txt = L.textoParticipacao(it);
-    const cat = it.cat || CAT_TIPO[it.tipo] || (REGRAS_CAT.find(([r]) => r.test(semAcento(txt))) || [0, "Informe"])[1];
-    const vtrs = it.vtrs || [...new Set([...(d.vtr ? [normVtr(d.vtr)] : []), ...detectarVtrs(txt)])];
-    const mils = it.mils || (it.tipo === "substituicao" ? [d.entrou, d.saiu].filter(Boolean)
-      : it.tipo === "reforco" ? String(d.militares || "").split("\n").map((x) => x.trim()).filter(Boolean) : detectarMils(txt));
-    return { cat, vtrs, mils };
-  }
-  const chipsClass = (c) => h("div", { class: "row", style: "gap:6px" }, h("span", { class: "chip info" }, c.cat),
-    c.vtrs.map((v) => h("span", { class: "chip" }, "VTR " + v)), c.mils.map((m) => h("span", { class: "chip" }, m)));
 
-  async function carregarCfg() {
-    const c = await P.db.get("config", "livro").catch(() => null);
-    CFG = { ...CFG_PADRAO, ...(c || {}) };
-  }
-  function datalists(us) {
-    document.querySelectorAll("datalist.dl").forEach((d) => d.remove());
-    document.body.append(
-      h("datalist", { id: "dl-mil", class: "dl" }, us.map((u) => h("option", { value: P.nomeMil(u) }))),
-      h("datalist", { id: "dl-vtr", class: "dl" }, CFG.viaturas.map((v) => h("option", { value: v }))),
-      h("datalist", { id: "dl-func", class: "dl" }, CFG.funcoes.map((v) => h("option", { value: v }))),
-      h("datalist", { id: "dl-sit", class: "dl" }, CFG.situacoesRadio.map((v) => h("option", { value: v }))));
-  }
+  async function carregarCfg() { CFG = await LC.carregarCfg(); }
+  const datalists = (us) => LC.datalists(us);
 
   window.LivroApp = {
     async inicio(main) {
       await carregarCfg();
       USERS = await P.usuarios();
+      LC.setUsers(USERS);
       datalists(USERS);
       const go = () => { window.scrollTo(0, 0); rota(main); };
       window.onhashchange = go; go();
@@ -243,7 +183,7 @@
             tiposAlteracao: ls(f.tiposAlteracao),
           };
           await P.db.set("config", "livro", nova);
-          CFG = { ...CFG_PADRAO, ...nova }; datalists(await P.usuarios());
+          CFG = LC.setCfg({ ...CFG_PADRAO, ...nova }); datalists(await P.usuarios());
           P.toast("Configurações salvas.");
         } }, "Salvar"))));
   }
@@ -267,9 +207,10 @@
       res);
     async function carregar() {
       res.replaceChildren(h("p", { class: "muted" }, "Carregando…"));
-      const [ps, svs] = await Promise.all([
+      const [ps, svs, alts] = await Promise.all([
         P.db.list("partes", [["data", ">=", de.value], ["data", "<=", ate.value]]),
-        P.db.list("servico", [["data", ">=", de.value], ["data", "<=", ate.value]])]);
+        P.db.list("servico", [["data", ">=", de.value], ["data", "<=", ate.value]]),
+        P.db.list("alteracoes", [["data", ">=", de.value], ["data", "<=", ate.value]]).catch(() => [])]);
       const num = Object.fromEntries(svs.map((s) => [s.id, s.numero]));
       linhas = [];
       for (const p of ps.sort((a, b) => (a.data < b.data ? 1 : -1))) {
@@ -281,6 +222,13 @@
         for (const o of c.ocorrencias || []) if (o.vtr || o.endereco)
           linhas.push({ ...base, tipo: "Ocorrência", vtrs: o.vtr ? [normVtr(o.vtr)] : [], mils: [], texto: (o.endereco || "") + (o.ppe ? " · PPE " + o.ppe : "") });
       }
+      // lançamentos manuais do módulo Alterações (livro físico)
+      for (const a of alts) {
+        const k = classificar({ tipo: "livre", dados: { texto: a.texto }, cat: a.cat, vtrs: a.vtrs, mils: a.mils });
+        linhas.push({ data: a.data, numero: a.numeroParte, status: null, manual: a.id, tipo: k.cat, vtrs: k.vtrs, mils: k.mils, texto: a.texto,
+          prov: (a.providencias || []).map((p) => p.tipo + (p.numero ? " " + p.numero : "") + (p.situacao === "Concluída" ? " ✓" : "")).join(", ") });
+      }
+      linhas.sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0));
       const vs = [...new Set([...CFG.viaturas.map(normVtr), ...linhas.flatMap((l) => l.vtrs)])].sort();
       const atual = fVtr.value;
       fVtr.replaceChildren(h("option", { value: "" }, "Todas"), ...vs.map((v) => h("option", { value: v }, v)));
@@ -298,11 +246,13 @@
       const resumo = (titulo, pares, sel) => h("div", { class: "row", style: "gap:6px" }, h("span", { class: "small muted", style: "min-width:90px" }, titulo),
         pares.slice(0, 12).map(([k, n]) => h("button", { class: "chip", style: "border:0;cursor:pointer", onclick: () => { sel.value = k; mostrar(); } }, `${k} · ${n}`)));
       const tb = h("tbody", {}, ls.map((l) => h("tr", {},
-        h("td", { style: "white-space:nowrap" }, h("a", { href: "#/parte/" + l.data }, P.dataBR(l.data)), h("div", { class: "small muted mono" }, l.numero ? "nº " + P.pad(l.numero) : "")),
+        h("td", { style: "white-space:nowrap" }, h("a", { href: l.manual ? "../alteracoes/#/editar/" + l.manual : "#/parte/" + l.data }, P.dataBR(l.data)),
+          h("div", { class: "small muted mono" }, l.numero ? "nº " + (l.manual ? l.numero : P.pad(l.numero)) : ""), l.manual ? h("div", { class: "small muted" }, "livro físico") : null),
         h("td", {}, h("span", { class: "chip " + (l.tipo === "Ocorrência" ? "" : "info") }, l.tipo)),
         h("td", { class: "small", style: "white-space:nowrap" }, l.vtrs.join(", ")),
         h("td", { class: "small" }, l.mils.join("; ")),
-        h("td", { class: "small", style: "white-space:pre-wrap;min-width:260px" }, l.texto, l.ciente ? h("span", { class: "chip ok", style: "margin-left:6px" }, "ciente") : null))));
+        h("td", { class: "small", style: "white-space:pre-wrap;min-width:260px" }, l.texto, l.ciente ? h("span", { class: "chip ok", style: "margin-left:6px" }, "ciente") : null,
+          l.prov ? h("div", {}, h("span", { class: "chip warn" }, "Providência: " + l.prov)) : null))));
       res.replaceChildren(
         h("section", { class: "panel" },
           h("div", { class: "row spread" }, h("h3", {}, `${ls.length} registro(s)`),
@@ -317,8 +267,8 @@
     }
     function exportar(ls) {
       const q = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
-      const csv = [["Data", "Parte nº", "Situação", "Tipo", "Viaturas", "Militares", "Alteração", "Ciente"].map(q).join(";"),
-        ...ls.map((l) => [P.dataBR(l.data), l.numero || "", STATUS[l.status]?.[0] || "", l.tipo, l.vtrs.join(", "), l.mils.join("; "), l.texto, l.ciente ? "sim" : ""].map(q).join(";"))].join("\r\n");
+      const csv = [["Data", "Parte nº", "Origem", "Situação", "Tipo", "Viaturas", "Militares", "Alteração", "Ciente", "Providências"].map(q).join(";"),
+        ...ls.map((l) => [P.dataBR(l.data), l.numero || "", l.manual ? "Livro físico (lançamento manual)" : "Livro digital", STATUS[l.status]?.[0] || "", l.tipo, l.vtrs.join(", "), l.mils.join("; "), l.texto, l.ciente ? "sim" : "", l.prov || ""].map(q).join(";"))].join("\r\n");
       P.baixar(new TextEncoder().encode("\ufeff" + csv), `alteracoes_${de.value}_a_${ate.value}.csv`, "text/csv;charset=utf-8");
     }
     [fTipo, fVtr].forEach((e) => (e.onchange = mostrar));

@@ -16,6 +16,7 @@ Guia para o Claude trabalhar neste repositório. Responda em português.
 - `usuarios/{uid}`: `posto`, `quadro`, `guerra`, `nome`, `email`, `ativo`, `trocarSenha`, `admin`, `b1`.
 - **Administração** (`admin`): tudo; vê todo o livro, dá ciente e visto, configura o livro.
 - **B1** (`b1`): cadastra o efetivo e cria logins; designa o serviço do dia. Não lê o conteúdo das partes.
+- **Aux. administrativo** (`auxAdm`, ex.: voluntário civil, posto `VOL CIVIL`): usa só o módulo Alterações.
 - **Militar**: vê só as partes em que está designado.
 
 ## Livro de Partes
@@ -26,6 +27,11 @@ Guia para o Claude trabalhar neste repositório. Responda em português.
 - Ao receber o visto, o site apaga PDFs intermediários e fotos da juntada; "liberar espaço" apaga o PDF final depois de arquivado.
 - **Banco de dados** (`#/dados`, só administração): lista participações (VII) e ocorrências (VIII) das partes do período, com filtro por tipo de alteração, viatura, militar e texto, e exportação CSV. Cada participação pode ter `cat`, `vtrs`, `mils` marcados à mão; o que faltar é deduzido do texto em `classificar()` (tipo do modelo, palavras-chave, viaturas da config e nomes de guerra do efetivo), então partes antigas entram nos filtros sem migração.
 - `config/livro`: listas (funções, viaturas, rádios, situações, armamento, tipos de documento da juntada, tipos de alteração), cidade e destinatário.
+
+## Alterações (`/alteracoes/`, teste enquanto o livro digital não entra em uso)
+- `alteracoes/{id}`: `data` (da parte), `numeroParte`, `ofDia` (texto), `texto` (um item da participação), `cat`/`vtrs`/`mils` (só se marcados à mão), `providencias` [{`tipo`: Despacho | Memorando | Cópia autêntica, `numero`, `data`, `destino`, `descricao`, `situacao`: Pendente | Concluída}], `criadoPor`, `criadoPorNome`.
+- Acesso: `auxAdm` e administração (lê, cria, edita); exclui quem criou ou a administração.
+- A classificação e os padrões do livro ficam em `assets/livro-comum.js` (`LC`), usado pelos dois módulos. O Banco de dados do livro também mostra esses lançamentos ("livro físico").
 
 ## Testar
 - Modo demonstração: deixe `firebase-config.js` vazio e sirva a pasta (`python3 -m http.server`). "Zerar demonstração" limpa os dados.

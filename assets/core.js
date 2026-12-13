@@ -67,7 +67,7 @@
   /* "02 (duas)" */
   P.qtdExt = (n, fem) => `${pad(n)} (${P.extenso(n, fem)})`;
 
-  P.POSTOS = ["CEL","TEN CEL","MAJ","CAP","1º TEN","2º TEN","ASP OF","SUB TEN","1º SGT","2º SGT","3º SGT","CB","SD"];
+  P.POSTOS = ["CEL","TEN CEL","MAJ","CAP","1º TEN","2º TEN","ASP OF","SUB TEN","1º SGT","2º SGT","3º SGT","CB","SD","VOL CIVIL"];
   P.nomeMil = (u) => (u ? [u.posto, u.quadro, u.guerra].filter(Boolean).join(" ") : "");
   P.ordemMil = (a, b) => {
     const ia = P.POSTOS.indexOf(a.posto), ib = P.POSTOS.indexOf(b.posto);
@@ -239,7 +239,7 @@
       async criarConta() { return P.uid(); },
     };
     function deepMerge(a, b) { for (const k in b) { if (b[k] && typeof b[k] === "object" && !Array.isArray(b[k]) && a[k] && typeof a[k] === "object") deepMerge(a[k], b[k]); else a[k] = b[k]; } return a; }
-    if (!(await S.get("usuarios", "demo-adm"))) await demoSeed(S);
+    if (!(await S.get("usuarios", "demo-vol"))) await demoSeed(S); // o último da lista: refaz se a criação foi interrompida
     S.resetDemo = async () => { await op("docs", "readwrite", (s) => s.clear()); await op("blobs", "readwrite", (s) => s.clear()); localStorage.removeItem("demoAuth"); location.reload(); };
     return S;
   }
@@ -254,19 +254,22 @@
       ["demo-sd1", "soldado1@demo", "SD", "BM", "Soldado Um", {}],
       ["demo-sd2", "soldado2@demo", "SD", "BM", "Soldado Dois", {}],
       ["demo-cb1", "cabo@demo", "CB", "BM", "Cabo Um", {}],
+      ["demo-vol", "voluntario@demo", "VOL CIVIL", "", "Voluntário", { auxAdm: true }],
     ];
     for (const [id, email, posto, quadro, guerra, papel] of us)
-      await S.set("usuarios", id, { email, posto, quadro, guerra, nome: guerra + " (demonstração)", ativo: true, admin: !!papel.admin, b1: !!papel.b1, trocarSenha: false });
+      await S.set("usuarios", id, { email, posto, quadro, guerra, nome: guerra + " (demonstração)", ativo: true, admin: !!papel.admin, b1: !!papel.b1, auxAdm: !!papel.auxAdm, trocarSenha: false });
   }
 
   /* ---------- sessão e cabeçalho ---------- */
   P.db = null; P.me = null;
   P.isAdmin = () => !!P.me?.admin;
   P.isB1 = () => !!(P.me?.b1 || P.me?.admin);
+  P.isAuxAdm = () => !!(P.me?.auxAdm || P.me?.admin);
 
   const MODULOS = [
     { id: "inicio", nome: "Início", href: "" },
     { id: "livro", nome: "Livro de Partes", href: "livro-de-partes/" },
+    { id: "alteracoes", nome: "Alterações", href: "alteracoes/", pode: () => P.isAuxAdm() },
   ];
 
   function shell(modulo, titulo, sub) {
@@ -280,7 +283,7 @@
           P.h("div", { class: "mark-t" }, P.h("b", {}, titulo), P.h("span", {}, sub || "3º Grupamento Bombeiro Militar · CBMPA"))),
         who)),
       P.h("nav", { class: "navbar" }, P.h("div", { class: "in tabs", id: "nav" },
-        MODULOS.map((m) => P.h("a", { class: "tab", href: ROOT + m.href, "aria-current": m.id === modulo ? "page" : null }, m.nome)))),
+        MODULOS.filter((m) => !m.pode || m.pode()).map((m) => P.h("a", { class: "tab", href: ROOT + m.href, "aria-current": m.id === modulo ? "page" : null }, m.nome)))),
       P.h("main", { class: "in", id: "main" }));
     return who;
   }
@@ -309,7 +312,7 @@
     if (P.DEMO) {
       const demo = P.h("div", { class: "panel login" }, P.h("h3", {}, "Entrar como (demonstração)"));
       P.db.list("usuarios").then((us) => us.sort(P.ordemMil).forEach((u) =>
-        demo.append(P.h("button", { onclick: () => P.db.login(u.email) }, P.nomeMil(u) + (u.admin ? " · administração" : u.b1 ? " · B1" : "")))));
+        demo.append(P.h("button", { onclick: () => P.db.login(u.email) }, P.nomeMil(u) + (u.admin ? " · administração" : u.b1 ? " · B1" : u.auxAdm ? " · aux. administrativo" : "")))));
       main2.firstChild.append(demo);
       main2.firstChild.style.gap = "16px";
       main2.firstChild.style.display = "grid";
