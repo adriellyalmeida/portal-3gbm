@@ -24,7 +24,8 @@ Guia para o Claude trabalhar neste repositório. Responda em português.
 - Quem faz o quê: Adjunto redige (aberta); Auxiliar só anexa (aberta/revisão); Of de Dia revisa, fecha (gera PDF), envia o assinado gov.br ou reabre; Administração dá ciente e envia o PDF com visto gov.br.
 - Conferência do assinado: precisa ter assinatura nova (`/ByteRange`) e começar com os mesmos bytes do PDF anterior (assinatura incremental do gov.br). Se não começar igual, avisa e pede confirmação.
 - Ao receber o visto, o site apaga PDFs intermediários e fotos da juntada; "liberar espaço" apaga o PDF final depois de arquivado.
-- `config/livro`: listas (funções, viaturas, rádios, situações, armamento, tipos de documento da juntada), cidade e destinatário.
+- **Banco de dados** (`#/dados`, só administração): lista participações (VII) e ocorrências (VIII) das partes do período, com filtro por tipo de alteração, viatura, militar e texto, e exportação CSV. Cada participação pode ter `cat`, `vtrs`, `mils` marcados à mão; o que faltar é deduzido do texto em `classificar()` (tipo do modelo, palavras-chave, viaturas da config e nomes de guerra do efetivo), então partes antigas entram nos filtros sem migração.
+- `config/livro`: listas (funções, viaturas, rádios, situações, armamento, tipos de documento da juntada, tipos de alteração), cidade e destinatário.
 
 ## Testar
 - Modo demonstração: deixe `firebase-config.js` vazio e sirva a pasta (`python3 -m http.server`). "Zerar demonstração" limpa os dados.

@@ -28,9 +28,48 @@
       { s: "ficha de APH", p: "fichas de APH", f: true },
       { s: "outro documento", p: "outros documentos", f: false },
     ],
+    tiposAlteracao: ["Substituição", "Abastecimento", "Reforço da guarda", "Avaria / manutenção de viatura", "Material e equipamento",
+      "Deslocamento / apresentação", "Informe", "Outros"],
   };
   let CFG = CFG_PADRAO;
   const PAPEL = { ofDia: "Oficial de Dia", adjunto: "Adjunto", auxiliar: "Auxiliar" };
+
+  /* ---------- classificação das alterações (banco de dados) ----------
+     Cada participação tem tipo de alteração (cat), viaturas (vtrs) e militares (mils).
+     O que não foi marcado à mão é deduzido do texto, então partes antigas também entram nos filtros. */
+  const CAT_TIPO = { substituicao: "Substituição", abastecimento: "Abastecimento", reforco: "Reforço da guarda" };
+  const semAcento = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const normVtr = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim().replace(/^([A-Z]+)\s*(\d+)$/, "$1 $2");
+  const REGRAS_CAT = [
+    [/abasteci/, "Abastecimento"], [/substitui/, "Substituição"], [/reforco da guarda/, "Reforço da guarda"],
+    [/avaria|quebr|defeit|manutenc|oficina|pane|danific|rasgad|vazament|nao funciona|cman/, "Avaria / manutenção de viatura"],
+    [/recolhid|entreg|material|equipament|cautel|devolu|recebid/, "Material e equipamento"],
+    [/desloc|apresent|compareceu/, "Deslocamento / apresentação"],
+  ];
+  let USERS = [];
+  function detectarVtrs(txt) {
+    const out = new Set(), t = String(txt || "").toUpperCase();
+    for (const v of CFG.viaturas) {
+      const m = normVtr(v).match(/^([A-Z]+) (\d+)$/);
+      if (m && new RegExp(`\\b${m[1]}\\s*-?\\s*${m[2]}\\b`).test(t)) out.add(m[1] + " " + m[2]);
+    }
+    for (const m of t.matchAll(/\b(ABTS|ABT|ATP|AT|AR|APS|UR|AF|ASE|AEM|ABS|AV)\s*-?\s*(\d{2,3})\b/g)) out.add(m[1] + " " + m[2]);
+    return [...out];
+  }
+  function detectarMils(txt) {
+    const t = " " + semAcento(txt).replace(/[^a-z0-9]+/g, " ") + " ";
+    return USERS.filter((u) => { const g = semAcento(u.guerra).replace(/[^a-z0-9]+/g, " ").trim(); return g.length >= 3 && t.includes(" " + g + " "); }).map(P.nomeMil);
+  }
+  function classificar(it) {
+    const d = it.dados || {}, txt = L.textoParticipacao(it);
+    const cat = it.cat || CAT_TIPO[it.tipo] || (REGRAS_CAT.find(([r]) => r.test(semAcento(txt))) || [0, "Informe"])[1];
+    const vtrs = it.vtrs || [...new Set([...(d.vtr ? [normVtr(d.vtr)] : []), ...detectarVtrs(txt)])];
+    const mils = it.mils || (it.tipo === "substituicao" ? [d.entrou, d.saiu].filter(Boolean)
+      : it.tipo === "reforco" ? String(d.militares || "").split("\n").map((x) => x.trim()).filter(Boolean) : detectarMils(txt));
+    return { cat, vtrs, mils };
+  }
+  const chipsClass = (c) => h("div", { class: "row", style: "gap:6px" }, h("span", { class: "chip info" }, c.cat),
+    c.vtrs.map((v) => h("span", { class: "chip" }, "VTR " + v)), c.mils.map((m) => h("span", { class: "chip" }, m)));
 
   async function carregarCfg() {
     const c = await P.db.get("config", "livro").catch(() => null);
@@ -48,7 +87,8 @@
   window.LivroApp = {
     async inicio(main) {
       await carregarCfg();
-      datalists(await P.usuarios());
+      USERS = await P.usuarios();
+      datalists(USERS);
       const go = () => { window.scrollTo(0, 0); rota(main); };
       window.onhashchange = go; go();
     },
@@ -61,6 +101,7 @@
     if (hs[0] === "parte" && /^\d{4}-\d\d-\d\d$/.test(hs[1] || "")) return telaParte(main, hs[1]);
     if (hs[0] === "designar" && P.isB1()) return telaDesignar(main, hs[1]);
     if (hs[0] === "config" && P.isAdmin()) return telaConfig(main);
+    if (hs[0] === "dados" && P.isAdmin()) return telaDados(main);
     return telaLista(main, hs[0] === "mes" ? hs[1] : null);
   }
   const mesAtual = () => P.hoje().slice(0, 7);
@@ -80,6 +121,7 @@
     const topo = h("div", { class: "row spread" }, h("h2", {}, "Livro de Partes"),
       h("div", { class: "row" },
         P.isB1() ? h("a", { class: "btn", href: "#/designar/" + mes }, "Designar serviço") : null,
+        P.isAdmin() ? h("a", { class: "btn primary", href: "#/dados" }, "Banco de dados") : null,
         P.isAdmin() ? h("a", { class: "btn", href: "#/config" }, "Configurações") : null));
     main.append(topo);
     const hoje = P.hoje();
@@ -175,6 +217,7 @@
       radios: ta(linhas(CFG.radios.map((r) => `${r.rp} ; ${r.destino}`)), 8), situacoesRadio: ta(linhas(CFG.situacoesRadio), 4),
       armamento: ta(linhas(CFG.armamento.map((a) => `${a.qtd} ; ${a.desc}`))),
       tiposDoc: ta(linhas(CFG.tiposDoc.map((t) => `${t.s} ; ${t.p} ; ${t.f ? "f" : "m"}`)), 8),
+      tiposAlteracao: ta(linhas(CFG.tiposAlteracao), 8),
     };
     main.append(h("div", { class: "row spread" }, h("h2", {}, "Configurações do livro"), h("a", { class: "btn", href: "#" }, "Voltar")),
       h("section", { class: "panel" },
@@ -186,7 +229,8 @@
           h("label", { class: "f" }, "III – Rádios HT (RP ; destino)", f.radios),
           h("label", { class: "f" }, "Situações sugeridas dos rádios", f.situacoesRadio),
           h("label", { class: "f" }, "VI – Armamento (quantidade ; descrição)", f.armamento),
-          h("label", { class: "f" }, "IX – Tipos de documento (singular ; plural ; f ou m)", f.tiposDoc)),
+          h("label", { class: "f" }, "IX – Tipos de documento (singular ; plural ; f ou m)", f.tiposDoc),
+          h("label", { class: "f" }, "VII – Tipos de alteração (filtro do banco de dados)", f.tiposAlteracao)),
         h("div", {}, h("button", { class: "primary", onclick: async () => {
           const ls = (t) => t.value.split("\n").map((s) => s.trim()).filter(Boolean);
           const cols = (t) => ls(t).map((l) => l.split(";").map((x) => x.trim()));
@@ -196,11 +240,91 @@
             radios: cols(f.radios).map(([rp, destino]) => ({ rp: rp || "", destino: destino || "" })),
             armamento: cols(f.armamento).map(([q, d]) => ({ qtd: +q || 0, desc: d || "" })),
             tiposDoc: cols(f.tiposDoc).map(([s, p, g]) => ({ s, p: p || s, f: /^f/i.test(g || "") })),
+            tiposAlteracao: ls(f.tiposAlteracao),
           };
           await P.db.set("config", "livro", nova);
           CFG = { ...CFG_PADRAO, ...nova }; datalists(await P.usuarios());
           P.toast("Configurações salvas.");
         } }, "Salvar"))));
+  }
+
+  /* ---------- banco de dados de alterações (administração) ---------- */
+  async function telaDados(main) {
+    const hoje = P.hoje();
+    const de = h("input", { type: "date", value: P.isoAdd(hoje, -30) }), ate = h("input", { type: "date", value: hoje });
+    const fTipo = h("select", {}, h("option", { value: "" }, "Todos"), [...CFG.tiposAlteracao, "Ocorrência"].map((c) => h("option", { value: c }, c)));
+    const fVtr = h("select", {}, h("option", { value: "" }, "Todas"));
+    const fMil = h("input", { list: "dl-mil", placeholder: "Nome de guerra" });
+    const fTxt = h("input", { type: "search", placeholder: "Palavra no texto" });
+    const res = h("div", { class: "lines" });
+    let linhas = [];
+    main.append(h("div", { class: "row spread" }, h("h2", {}, "Banco de dados"), h("a", { class: "btn", href: "#" }, "Voltar")),
+      h("p", { class: "muted small" }, "Todas as participações (VII) e ocorrências (VIII) das partes do período. A classificação de cada participação pode ser corrigida no próprio item da parte (Editar > Classificação)."),
+      h("section", { class: "panel" }, h("div", { class: "gf" },
+        h("label", { class: "f" }, "De", de), h("label", { class: "f" }, "Até", ate),
+        h("label", { class: "f" }, "Tipo de alteração", fTipo), h("label", { class: "f" }, "Viatura", fVtr),
+        h("label", { class: "f" }, "Militar", fMil), h("label", { class: "f" }, "Texto", fTxt))),
+      res);
+    async function carregar() {
+      res.replaceChildren(h("p", { class: "muted" }, "Carregando…"));
+      const [ps, svs] = await Promise.all([
+        P.db.list("partes", [["data", ">=", de.value], ["data", "<=", ate.value]]),
+        P.db.list("servico", [["data", ">=", de.value], ["data", "<=", ate.value]])]);
+      const num = Object.fromEntries(svs.map((s) => [s.id, s.numero]));
+      linhas = [];
+      for (const p of ps.sort((a, b) => (a.data < b.data ? 1 : -1))) {
+        const c = p.conteudo || {}, base = { data: p.data, numero: num[p.id], status: p.status };
+        (c.participacoes || []).forEach((it, i) => {
+          const k = classificar(it);
+          linhas.push({ ...base, tipo: k.cat, vtrs: k.vtrs, mils: k.mils, texto: L.letra(i) + ") " + L.textoParticipacao(it), ciente: !!p.cientes?.[it.id] });
+        });
+        for (const o of c.ocorrencias || []) if (o.vtr || o.endereco)
+          linhas.push({ ...base, tipo: "Ocorrência", vtrs: o.vtr ? [normVtr(o.vtr)] : [], mils: [], texto: (o.endereco || "") + (o.ppe ? " · PPE " + o.ppe : "") });
+      }
+      const vs = [...new Set([...CFG.viaturas.map(normVtr), ...linhas.flatMap((l) => l.vtrs)])].sort();
+      const atual = fVtr.value;
+      fVtr.replaceChildren(h("option", { value: "" }, "Todas"), ...vs.map((v) => h("option", { value: v }, v)));
+      fVtr.value = vs.includes(atual) ? atual : "";
+      mostrar();
+    }
+    function filtradas() {
+      const m = semAcento(fMil.value.trim()), t = semAcento(fTxt.value.trim());
+      return linhas.filter((l) => (!fTipo.value || l.tipo === fTipo.value) && (!fVtr.value || l.vtrs.includes(fVtr.value))
+        && (!m || semAcento(l.mils.join(" ") + " " + l.texto).includes(m)) && (!t || semAcento(l.texto).includes(t)));
+    }
+    function mostrar() {
+      const ls = filtradas();
+      const cont = (f) => { const m = new Map(); ls.forEach((l) => [].concat(f(l)).forEach((k) => k && m.set(k, (m.get(k) || 0) + 1))); return [...m].sort((a, b) => b[1] - a[1]); };
+      const resumo = (titulo, pares, sel) => h("div", { class: "row", style: "gap:6px" }, h("span", { class: "small muted", style: "min-width:90px" }, titulo),
+        pares.slice(0, 12).map(([k, n]) => h("button", { class: "chip", style: "border:0;cursor:pointer", onclick: () => { sel.value = k; mostrar(); } }, `${k} · ${n}`)));
+      const tb = h("tbody", {}, ls.map((l) => h("tr", {},
+        h("td", { style: "white-space:nowrap" }, h("a", { href: "#/parte/" + l.data }, P.dataBR(l.data)), h("div", { class: "small muted mono" }, l.numero ? "nº " + P.pad(l.numero) : "")),
+        h("td", {}, h("span", { class: "chip " + (l.tipo === "Ocorrência" ? "" : "info") }, l.tipo)),
+        h("td", { class: "small", style: "white-space:nowrap" }, l.vtrs.join(", ")),
+        h("td", { class: "small" }, l.mils.join("; ")),
+        h("td", { class: "small", style: "white-space:pre-wrap;min-width:260px" }, l.texto, l.ciente ? h("span", { class: "chip ok", style: "margin-left:6px" }, "ciente") : null))));
+      res.replaceChildren(
+        h("section", { class: "panel" },
+          h("div", { class: "row spread" }, h("h3", {}, `${ls.length} registro(s)`),
+            h("div", { class: "row" },
+              h("button", { onclick: () => { fTipo.value = ""; fVtr.value = ""; fMil.value = ""; fTxt.value = ""; mostrar(); } }, "Limpar filtros"),
+              h("button", { onclick: () => exportar(ls) }, "Exportar planilha (CSV)"))),
+          resumo("Por tipo", cont((l) => l.tipo), fTipo),
+          resumo("Por viatura", cont((l) => l.vtrs), fVtr),
+          ls.length ? h("div", { class: "scroll" }, h("table", { class: "t" },
+            h("thead", {}, h("tr", {}, ["Data", "Tipo", "VTR", "Militares", "Alteração"].map((x) => h("th", {}, x)))), tb))
+            : h("p", { class: "muted" }, "Nada encontrado com esses filtros.")));
+    }
+    function exportar(ls) {
+      const q = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+      const csv = [["Data", "Parte nº", "Situação", "Tipo", "Viaturas", "Militares", "Alteração", "Ciente"].map(q).join(";"),
+        ...ls.map((l) => [P.dataBR(l.data), l.numero || "", STATUS[l.status]?.[0] || "", l.tipo, l.vtrs.join(", "), l.mils.join("; "), l.texto, l.ciente ? "sim" : ""].map(q).join(";"))].join("\r\n");
+      P.baixar(new TextEncoder().encode("\ufeff" + csv), `alteracoes_${de.value}_a_${ate.value}.csv`, "text/csv;charset=utf-8");
+    }
+    [fTipo, fVtr].forEach((e) => (e.onchange = mostrar));
+    [fMil, fTxt].forEach((e) => (e.oninput = mostrar));
+    [de, ate].forEach((e) => (e.onchange = carregar));
+    await carregar();
   }
 
   /* ---------- parte ---------- */
@@ -390,7 +514,7 @@
                   h("button", { class: "ghost", "aria-label": "Subir", onclick: () => { if (i) { c.participacoes.splice(i - 1, 0, c.participacoes.splice(i, 1)[0]); this.agendar(); draw(); } } }, "↑"),
                   h("button", { class: "ghost", onclick: () => this.editarParticipacao(it, draw) }, "Editar"),
                   h("button", { class: "ghost danger", onclick: async () => { if (confirm("Remover este item?")) { c.participacoes.splice(i, 1); this.agendar(); draw(); } } }, "Remover")] : null)),
-            h("div", { class: "txt" }, L.textoParticipacao(it))));
+            h("div", { class: "txt" }, L.textoParticipacao(it)), chipsClass(classificar(it))));
         });
         if (this.podeTexto) lista.append(h("div", { class: "row" },
           [["substituicao", "+ Substituição"], ["abastecimento", "+ Abastecimento"], ["reforco", "+ Reforço da guarda"], ["livre", "+ Texto livre"]]
@@ -402,12 +526,26 @@
 
     async editarParticipacao(it, draw, novo) {
       const d = { ...it.dados };
-      const inp = (k, lbl, at) => { const e = h(at?.tag || "input", { ...at, tag: null, value: d[k] ?? "" }); e.oninput = () => { d[k] = e.value; prev.textContent = L.textoParticipacao({ tipo: it.tipo, dados: d }); }; return h("label", { class: "f" }, lbl, e); };
+      // classificação: campos não mexidos à mão acompanham o texto
+      const auto = { cat: !it.cat, vtrs: !it.vtrs, mils: !it.mils };
+      const catSel = h("select", {}, CFG.tiposAlteracao.map((c) => h("option", { value: c }, c)));
+      const vtrIn = h("input", { list: "dl-vtr", placeholder: "Ex.: AR 132, ABT 49" });
+      const milTa = h("textarea", { rows: 2, placeholder: "Um militar por linha" });
+      catSel.onchange = () => (auto.cat = false); vtrIn.oninput = () => (auto.vtrs = false); milTa.oninput = () => (auto.mils = false);
+      const setCat = (c) => { if (![...catSel.options].some((o) => o.value === c)) catSel.append(h("option", { value: c }, c)); catSel.value = c; };
+      const upd = () => {
+        prev.textContent = L.textoParticipacao({ tipo: it.tipo, dados: d });
+        const c = classificar({ tipo: it.tipo, dados: d, cat: auto.cat ? null : catSel.value });
+        if (auto.cat) setCat(c.cat);
+        if (auto.vtrs) vtrIn.value = c.vtrs.join(", ");
+        if (auto.mils) milTa.value = c.mils.join("\n");
+      };
+      const inp = (k, lbl, at) => { const e = h(at?.tag || "input", { ...at, tag: null, value: d[k] ?? "" }); e.oninput = () => { d[k] = e.value; upd(); }; return h("label", { class: "f" }, lbl, e); };
       const prev = h("div", { class: "note small", style: "white-space:pre-wrap" });
       let campos;
       if (it.tipo === "substituicao") {
         const ck = h("input", { type: "checkbox", checked: d.copia });
-        ck.onchange = () => { d.copia = ck.checked; prev.textContent = L.textoParticipacao({ tipo: it.tipo, dados: d }); };
+        ck.onchange = () => { d.copia = ck.checked; upd(); };
         campos = [inp("entrou", "Quem montou o serviço", { list: "dl-mil" }), inp("funcao", "Função", { list: "dl-func" }), inp("saiu", "Em substituição a", { list: "dl-mil" }),
           h("label", { class: "ck" }, ck, "Cópia anexada à juntada de documentos")];
       } else if (it.tipo === "abastecimento") {
@@ -416,13 +554,23 @@
       } else if (it.tipo === "reforco") {
         campos = [inp("hora", "Horário (ex.: 18h00)"), inp("militares", "Militares (um por linha)", { tag: "textarea", rows: 4 })];
       } else campos = [inp("texto", "Texto", { tag: "textarea", rows: 6 })];
-      prev.textContent = L.textoParticipacao({ tipo: it.tipo, dados: d });
+      { const c0 = classificar(it); setCat(c0.cat); vtrIn.value = c0.vtrs.join(", "); milTa.value = c0.mils.join("\n"); }
+      upd();
+      const classif = h("details", { class: "note small" }, h("summary", {}, "Classificação para o banco de dados (preenchida sozinha; corrija se precisar)"),
+        h("div", { class: "lines", style: "margin-top:10px" },
+          h("label", { class: "f" }, "Tipo de alteração", catSel), h("label", { class: "f" }, "Viaturas envolvidas (separe por vírgula)", vtrIn),
+          h("label", { class: "f" }, "Militares envolvidos", milTa)));
+      const guardar = () => {
+        if (auto.cat) delete it.cat; else it.cat = catSel.value;
+        if (auto.vtrs) delete it.vtrs; else it.vtrs = vtrIn.value.split(/[,;\n]/).map(normVtr).filter(Boolean);
+        if (auto.mils) delete it.mils; else it.mils = milTa.value.split("\n").map((x) => x.trim()).filter(Boolean);
+      };
       const titulo = { substituicao: "Substituição", abastecimento: "Abastecimento", reforco: "Reforço da guarda", livre: "Participação" }[it.tipo];
-      const r = await P.dialogo(titulo, h("div", { class: "lines" }, campos, h("h3", {}, "Como fica no livro"), prev),
+      const r = await P.dialogo(titulo, h("div", { class: "lines" }, campos, h("h3", {}, "Como fica no livro"), prev, classif),
         [["Cancelar"], ...(it.tipo !== "livre" ? [["Editar como texto livre", "livre"]] : []), ["Salvar", "ok", "primary"]]);
       if (!r) return;
-      if (r === "livre") { const t = L.textoParticipacao({ tipo: it.tipo, dados: d }); it.tipo = "livre"; it.dados = { texto: t }; if (novo) this.c.participacoes.push(it); this.agendar(); draw(); return this.editarParticipacao(it, draw); }
-      it.dados = d;
+      if (r === "livre") { const t = L.textoParticipacao({ tipo: it.tipo, dados: d }); guardar(); if (!it.cat) it.cat = catSel.value; it.tipo = "livre"; it.dados = { texto: t }; if (novo) this.c.participacoes.push(it); this.agendar(); draw(); return this.editarParticipacao(it, draw); }
+      it.dados = d; guardar();
       if (novo) this.c.participacoes.push(it);
       this.agendar(); draw();
     }
