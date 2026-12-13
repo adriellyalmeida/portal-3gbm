@@ -157,8 +157,8 @@
         for (let i = 0; i < m.data().n; i++) await ref.collection("c").doc(String(i)).delete();
         await ref.delete();
       },
-      async proximoNumero(ano) {
-        const ref = fdb.collection("config").doc("numeracao");
+      async proximoNumero(ano, doc) {
+        const ref = fdb.collection("config").doc(doc || "numeracao");
         return fdb.runTransaction(async (t) => {
           const s = await t.get(ref), d = s.exists ? s.data() : {};
           const n = d.ano === ano ? d.proximo || 1 : 1;
@@ -226,7 +226,7 @@
       async putBlob(bytes, meta) { const id = P.uid(); await op("blobs", "readwrite", (s) => s.put(bytes, id)); await S.set("arquivos", id, { ...meta, tam: bytes.length, uid: cur?.uid, criadoEm: P.agora() }); return id; },
       async getBlob(id) { const b = await op("blobs", "readonly", (s) => s.get(id)); if (!b) throw new Error("Arquivo não encontrado (pode ter sido apagado para liberar espaço)."); return b; },
       async delBlob(id) { await op("blobs", "readwrite", (s) => s.delete(id)); await S.del("arquivos", id); },
-      async proximoNumero(ano) { const d = (await S.get("config", "numeracao")) || {}; const n = d.ano === ano ? d.proximo || 1 : 1; await S.set("config", "numeracao", { ano, proximo: n + 1 }, true); return n; },
+      async proximoNumero(ano, doc) { doc = doc || "numeracao"; const d = (await S.get("config", doc)) || {}; const n = d.ano === ano ? d.proximo || 1 : 1; await S.set("config", doc, { ano, proximo: n + 1 }, true); return n; },
       async login(email) {
         const us = await S.list("usuarios", [["email", "==", String(email).trim().toLowerCase()]]);
         if (!us.length) throw { code: "auth/invalid-credential" };

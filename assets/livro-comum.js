@@ -98,6 +98,25 @@
     };
   };
 
+  /* modelos de participação (iguais ao livro): campos do tipo escolhido; d = dados (alterado no lugar), aoMudar() a cada digitação */
+  LC.MODELOS = [["substituicao", "Substituição"], ["abastecimento", "Abastecimento"], ["reforco", "Reforço da guarda"], ["livre", "Texto livre"]];
+  LC.dadosIniciais = (tipo) => (tipo === "substituicao" ? { copia: true } : tipo === "abastecimento" ? { comb: "diesel comum" } : {});
+  LC.camposParticipacao = function (tipo, d, aoMudar) {
+    const inp = (k, lbl, at) => { const e = h(at?.tag || "input", { ...at, tag: null, value: d[k] ?? "" }); e.oninput = () => { d[k] = e.value; aoMudar(); }; return h("label", { class: "f" }, lbl, e); };
+    if (tipo === "substituicao") {
+      const ck = h("input", { type: "checkbox", checked: d.copia });
+      ck.onchange = () => { d.copia = ck.checked; aoMudar(); };
+      return [h("div", { class: "gf" }, inp("entrou", "Quem montou o serviço", { list: "dl-mil" }), inp("funcao", "Função", { list: "dl-func" }), inp("saiu", "Em substituição a", { list: "dl-mil" })),
+        h("label", { class: "ck" }, ck, "Cópia anexada à juntada de documentos")];
+    }
+    if (tipo === "abastecimento")
+      return [h("div", { class: "gf" }, inp("vtr", "VTR", { list: "dl-vtr" }), inp("litros", "Litros", { inputmode: "decimal" }), inp("comb", "Combustível"),
+        inp("valor", "Valor (R$)", { inputmode: "decimal" }), inp("km", "Quilometragem", { inputmode: "numeric" }), inp("saldo", "Saldo disponível (R$)", { inputmode: "decimal" }))];
+    if (tipo === "reforco") return [h("div", { class: "gf" }, inp("hora", "Horário (ex.: 18h00)")), inp("militares", "Militares (um por linha)", { tag: "textarea", rows: 4, list: null })];
+    return [inp("texto", "Texto", { tag: "textarea", rows: 6 })];
+  };
+  LC.acharUsuario = (nome) => USERS.find((u) => semAcento(P.nomeMil(u)) === semAcento(String(nome || "").trim())) || null;
+
   LC.datalists = function (us) {
     document.querySelectorAll("datalist.dl").forEach((d) => d.remove());
     document.body.append(

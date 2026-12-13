@@ -29,10 +29,11 @@ service cloud.firestore {
       allow delete: if admin();
     }
 
-    // config/livro (listas do livro) e config/numeracao (nº da parte)
+    // config/livro (listas do livro), config/numeracao (nº da parte), config/numMemorando e numCopia (nº dos documentos)
     match /config/{id} {
       allow read: if ativo();
-      allow write: if admin() || (id == 'numeracao' && b1());
+      allow write: if admin() || (id == 'numeracao' && b1())
+        || (id in ['numMemorando', 'numCopia'] && auxAdm());
     }
 
     // designação do serviço do dia (Of de Dia, Adjunto, Auxiliar): a B1 lança, todos veem
@@ -64,9 +65,10 @@ service cloud.firestore {
       allow delete: if admin();
     }
 
-    // alterações lançadas à mão pelo aux. administrativo (módulo Alterações)
+    // alterações lançadas à mão pelo aux. administrativo (módulo Alterações); o Of de Dia da parte lê as suas
     match /alteracoes/{id} {
-      allow read, create, update: if auxAdm();
+      allow read: if auxAdm() || (ativo() && resource.data.get('ofDiaUid', '') == request.auth.uid);
+      allow create, update: if auxAdm();
       allow delete: if admin() || (auxAdm() && resource.data.criadoPor == request.auth.uid);
     }
 

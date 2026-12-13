@@ -101,6 +101,17 @@
         h("div", { class: "row spread" }, h("b", {}, P.dataBR(sv.data) + " · " + P.diaSemana(sv.data)), st),
         h("span", { class: "small muted" }, papeis + (sv.numero ? " · Parte nº " + P.pad(sv.numero) : ""))));
     }
+    // oficial: alterações do livro físico em que foi Of de Dia, com ciente e providências da administração
+    if (!P.ehOficial(P.me)) return;
+    const alts = (await P.db.list("alteracoes", [["ofDiaUid", "==", P.me.id]]).catch(() => [])).sort((a, b) => (a.data < b.data ? 1 : -1));
+    if (!alts.length) return;
+    main.append(h("section", { class: "panel" }, h("h3", {}, "Livro físico: minhas partes como Oficial de Dia"),
+      h("p", { class: "small muted" }, "Participações lançadas pela administração, com o ciente e as providências tomadas."),
+      h("div", { class: "lines" }, alts.slice(0, 100).map((a) => h("div", { class: "item" },
+        h("div", { class: "row spread" }, h("b", {}, P.dataBR(a.data) + (a.numeroParte ? " · Parte nº " + a.numeroParte : "") + (a.letra ? " · item " + a.letra + ")" : "")),
+          h("div", { class: "row", style: "gap:4px" }, (a.providencias || []).length ? PV.chips(a.providencias) : h("span", { class: "chip" }, "Sem providência"))),
+        h("div", { class: "txt small" }, a.texto),
+        (a.providencias || []).map((p) => h("div", { class: "small muted" }, `${p.tipo}${p.numero ? " " + p.numero : ""} · ${P.dataBR(p.data)}` + (PV.resumo(p) ? " · " + PV.resumo(p) : ""))))))));
   }
 
   /* ---------- designação do serviço (B1) ---------- */
@@ -151,13 +162,22 @@
   async function telaConfig(main) {
     const linhas = (a) => a.join("\n");
     const ta = (v, rows) => h("textarea", { rows: rows || 6, value: v });
+    const ano = +P.hoje().slice(0, 4);
+    const [nM, nC] = await Promise.all(["numMemorando", "numCopia"].map((d) => P.db.get("config", d).catch(() => null)));
+    const prox = (n) => (n?.ano === ano ? n.proximo || 1 : 1);
     const f = {
+      proxMemo: h("input", { type: "number", min: 1, value: prox(nM) }), proxCopia: h("input", { type: "number", min: 1, value: prox(nC) }),
       cidade: h("input", { value: CFG.cidade }), destinatario: h("input", { value: CFG.destinatario }),
       funcoes: ta(linhas(CFG.funcoes), 10), viaturas: ta(linhas(CFG.viaturas)),
       radios: ta(linhas(CFG.radios.map((r) => `${r.rp} ; ${r.destino}`)), 8), situacoesRadio: ta(linhas(CFG.situacoesRadio), 4),
       armamento: ta(linhas(CFG.armamento.map((a) => `${a.qtd} ; ${a.desc}`))),
       tiposDoc: ta(linhas(CFG.tiposDoc.map((t) => `${t.s} ; ${t.p} ; ${t.f ? "f" : "m"}`)), 8),
       tiposAlteracao: ta(linhas(CFG.tiposAlteracao), 8),
+      emNome: h("input", { value: CFG.docEmitente?.nome || "", placeholder: "Nome completo" }),
+      emPosto: h("input", { value: CFG.docEmitente?.posto || "", placeholder: "Ex.: 1º TEN QOBM" }),
+      emFuncao: h("input", { value: CFG.docEmitente?.funcao || "", placeholder: "Ex.: SUBCOMANDANTE DO 3º GBM" }),
+      copiaDestino: h("input", { value: CFG.copiaDestino || "", placeholder: "Ex.: CEL QOBM Fulano - Comandante Operacional do CBMPA" }),
+      docRodape: ta(CFG.docRodape || "", 2),
     };
     main.append(h("div", { class: "row spread" }, h("h2", {}, "Configurações do livro"), h("a", { class: "btn", href: "#" }, "Voltar")),
       h("section", { class: "panel" },
@@ -171,6 +191,11 @@
           h("label", { class: "f" }, "VI – Armamento (quantidade ; descrição)", f.armamento),
           h("label", { class: "f" }, "IX – Tipos de documento (singular ; plural ; f ou m)", f.tiposDoc),
           h("label", { class: "f" }, "VII – Tipos de alteração (filtro do banco de dados)", f.tiposAlteracao)),
+        h("h3", {}, "Memorandos e cópias autênticas"),
+        h("div", { class: "gf" }, h("label", { class: "f" }, "Emitente: nome completo", f.emNome), h("label", { class: "f" }, "Emitente: posto e quadro", f.emPosto),
+          h("label", { class: "f" }, "Emitente: função", f.emFuncao), h("label", { class: "f" }, "Cópia autêntica: destinatário padrão (Ao)", f.copiaDestino)),
+        h("label", { class: "f" }, "Rodapé da cópia autêntica (endereço, CNPJ; uma linha cada)", f.docRodape),
+        h("div", { class: "gf" }, h("label", { class: "f" }, `Próximo nº de memorando (${ano})`, f.proxMemo), h("label", { class: "f" }, `Próxima cópia autêntica (${ano})`, f.proxCopia)),
         h("div", {}, h("button", { class: "primary", onclick: async () => {
           const ls = (t) => t.value.split("\n").map((s) => s.trim()).filter(Boolean);
           const cols = (t) => ls(t).map((l) => l.split(";").map((x) => x.trim()));
@@ -181,8 +206,12 @@
             armamento: cols(f.armamento).map(([q, d]) => ({ qtd: +q || 0, desc: d || "" })),
             tiposDoc: cols(f.tiposDoc).map(([s, p, g]) => ({ s, p: p || s, f: /^f/i.test(g || "") })),
             tiposAlteracao: ls(f.tiposAlteracao),
+            docEmitente: { nome: f.emNome.value.trim(), posto: f.emPosto.value.trim(), funcao: f.emFuncao.value.trim() },
+            copiaDestino: f.copiaDestino.value.trim(), docRodape: f.docRodape.value.trim(),
           };
           await P.db.set("config", "livro", nova);
+          if (+f.proxMemo.value !== prox(nM)) await P.db.set("config", "numMemorando", { ano, proximo: +f.proxMemo.value || 1 });
+          if (+f.proxCopia.value !== prox(nC)) await P.db.set("config", "numCopia", { ano, proximo: +f.proxCopia.value || 1 });
           CFG = LC.setCfg({ ...CFG_PADRAO, ...nova }); datalists(await P.usuarios());
           P.toast("Configurações salvas.");
         } }, "Salvar"))));
@@ -217,16 +246,18 @@
         const c = p.conteudo || {}, base = { data: p.data, numero: num[p.id], status: p.status };
         (c.participacoes || []).forEach((it, i) => {
           const k = classificar(it);
-          linhas.push({ ...base, tipo: k.cat, vtrs: k.vtrs, mils: k.mils, texto: L.letra(i) + ") " + L.textoParticipacao(it), ciente: !!p.cientes?.[it.id] });
+          linhas.push({ ...base, tipo: k.cat, vtrs: k.vtrs, mils: k.mils, texto: L.letra(i) + ") " + L.textoParticipacao(it), ciente: !!p.cientes?.[it.id],
+            prov: (p.providencias?.[it.id] || []).map(PV.rotulo).join(", ") });
         });
         for (const o of c.ocorrencias || []) if (o.vtr || o.endereco)
           linhas.push({ ...base, tipo: "Ocorrência", vtrs: o.vtr ? [normVtr(o.vtr)] : [], mils: [], texto: (o.endereco || "") + (o.ppe ? " · PPE " + o.ppe : "") });
       }
       // lançamentos manuais do módulo Alterações (livro físico)
       for (const a of alts) {
-        const k = classificar({ tipo: "livre", dados: { texto: a.texto }, cat: a.cat, vtrs: a.vtrs, mils: a.mils });
+        const k = classificar({ tipo: a.tipo || "livre", dados: a.tipo ? a.dados || {} : { texto: a.texto }, cat: a.cat, vtrs: a.vtrs, mils: a.mils });
         linhas.push({ data: a.data, numero: a.numeroParte, status: null, manual: a.id, tipo: k.cat, vtrs: k.vtrs, mils: k.mils, texto: a.texto,
-          prov: (a.providencias || []).map((p) => p.tipo + (p.numero ? " " + p.numero : "") + (p.situacao === "Concluída" ? " ✓" : "")).join(", ") });
+          ciente: (a.providencias || []).some((p) => p.tipo === "Ciente"),
+          prov: (a.providencias || []).filter((p) => p.tipo !== "Ciente").map(PV.rotulo).join(", ") });
       }
       linhas.sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0));
       const vs = [...new Set([...CFG.viaturas.map(normVtr), ...linhas.flatMap((l) => l.vtrs)])].sort();
@@ -450,11 +481,12 @@
         lista.innerHTML = "";
         if (!c.participacoes.length) lista.append(h("p", { class: "muted small" }, "Nenhuma participação. No PDF sai \"Sem alteração\"."));
         c.participacoes.forEach((it, i) => {
-          const ci = this.p.cientes?.[it.id];
+          const ci = this.p.cientes?.[it.id], provs = this.p.providencias?.[it.id] || [];
           lista.append(h("div", { class: "item" },
             h("div", { class: "row spread" }, h("b", {}, L.letra(i) + ")"),
               h("div", { class: "row" },
-                ci ? h("span", { class: "chip ok" }, "ciente ✓") : null,
+                ci ? h("span", { class: "chip ok", title: "Ciente da administração em " + P.horaBR(ci.em) }, "ciente ✓") : null,
+                this.R.admin ? h("button", { onclick: () => this.providencias(it, i, draw) }, "Providências") : null,
                 podeCiente ? h("button", { onclick: async () => {
                   const cientes = { ...(this.p.cientes || {}) };
                   if (ci) delete cientes[it.id]; else cientes[it.id] = { em: P.agora(), por: P.me.id };
@@ -464,14 +496,38 @@
                   h("button", { class: "ghost", "aria-label": "Subir", onclick: () => { if (i) { c.participacoes.splice(i - 1, 0, c.participacoes.splice(i, 1)[0]); this.agendar(); draw(); } } }, "↑"),
                   h("button", { class: "ghost", onclick: () => this.editarParticipacao(it, draw) }, "Editar"),
                   h("button", { class: "ghost danger", onclick: async () => { if (confirm("Remover este item?")) { c.participacoes.splice(i, 1); this.agendar(); draw(); } } }, "Remover")] : null)),
-            h("div", { class: "txt" }, L.textoParticipacao(it)), chipsClass(classificar(it))));
+            h("div", { class: "txt" }, L.textoParticipacao(it)), chipsClass(classificar(it)),
+            provs.length ? h("div", { class: "lines small", style: "gap:4px" }, provs.map((p) => h("div", { class: "row", style: "gap:6px" },
+              PV.chips([p]), h("span", { class: "muted" }, [P.dataBR(p.data), PV.resumo(p)].filter(Boolean).join(" · "))))) : null));
         });
         if (this.podeTexto) lista.append(h("div", { class: "row" },
           [["substituicao", "+ Substituição"], ["abastecimento", "+ Abastecimento"], ["reforco", "+ Reforço da guarda"], ["livre", "+ Texto livre"]]
             .map(([t, n]) => h("button", { onclick: () => this.editarParticipacao({ id: P.uid(), tipo: t, dados: t === "substituicao" ? { copia: true } : t === "abastecimento" ? { comb: "diesel comum" } : {} }, draw, true) }, n))));
       };
       draw();
-      return this.sec("VII", "Participação", () => c.participacoes.length + " item(ns)", [h("p", { class: "small muted" }, "Participo a V.Sª que:"), lista], true);
+      const resumo = () => {
+        const n = c.participacoes.length, ci = c.participacoes.filter((x) => this.p.cientes?.[x.id]).length,
+          pv = c.participacoes.reduce((t, x) => t + (this.p.providencias?.[x.id]?.length || 0), 0);
+        return [n + " item(ns)", ci ? ci + " com ciente" : "", pv ? pv + " providência(s)" : ""].filter(Boolean).join(" · ");
+      };
+      return this.sec("VII", "Participação", resumo, [h("p", { class: "small muted" }, "Participo a V.Sª que:"), lista], true);
+    }
+
+    /* providências da administração sobre um item (despacho, memorando, cópia autêntica); o Of de Dia vê */
+    async providencias(it, i, draw) {
+      const todas = { ...(this.p.providencias || {}) }, provs = (todas[it.id] || []).map((p) => ({ ...p }));
+      const ctx = () => ({ data: this.p.data, numeroParte: `${P.pad(this.sv.numero || 0)}/${this.p.data.slice(0, 4)}`, ofDia: this.sv.ofDia?.nome || "",
+        letra: L.letra(i), texto: L.textoParticipacao(it) });
+      const gravar = async () => {
+        if (provs.length) todas[it.id] = provs; else delete todas[it.id];
+        await P.db.update("partes", this.p.id, { providencias: todas }); this.p.providencias = todas;
+      };
+      const ed = PV.editor(provs, ctx, { persistir: gravar, tipos: PV.TIPOS.filter((t) => t !== "Ciente") });
+      await P.dialogo(`Providências – item ${L.letra(i)})`, h("div", { class: "lines" },
+        h("div", { class: "note small", style: "white-space:pre-wrap" }, L.textoParticipacao(it)),
+        h("p", { class: "small muted" }, "O ciente é dado no botão \"Ciente\" do item. O Oficial de Dia vê as providências na parte."), ed), [["Salvar", "ok", "primary"]]);
+      try { await gravar(); P.toast("Providências salvas."); } catch (er) { P.toast("Erro ao salvar: " + er.message, true); }
+      draw(); this.atualizar();
     }
 
     async editarParticipacao(it, draw, novo) {
@@ -490,20 +546,8 @@
         if (auto.vtrs) vtrIn.value = c.vtrs.join(", ");
         if (auto.mils) milTa.value = c.mils.join("\n");
       };
-      const inp = (k, lbl, at) => { const e = h(at?.tag || "input", { ...at, tag: null, value: d[k] ?? "" }); e.oninput = () => { d[k] = e.value; upd(); }; return h("label", { class: "f" }, lbl, e); };
       const prev = h("div", { class: "note small", style: "white-space:pre-wrap" });
-      let campos;
-      if (it.tipo === "substituicao") {
-        const ck = h("input", { type: "checkbox", checked: d.copia });
-        ck.onchange = () => { d.copia = ck.checked; upd(); };
-        campos = [inp("entrou", "Quem montou o serviço", { list: "dl-mil" }), inp("funcao", "Função", { list: "dl-func" }), inp("saiu", "Em substituição a", { list: "dl-mil" }),
-          h("label", { class: "ck" }, ck, "Cópia anexada à juntada de documentos")];
-      } else if (it.tipo === "abastecimento") {
-        campos = [h("div", { class: "gf" }, inp("vtr", "VTR", { list: "dl-vtr" }), inp("litros", "Litros", { inputmode: "decimal" }), inp("comb", "Combustível"),
-          inp("valor", "Valor (R$)", { inputmode: "decimal" }), inp("km", "Quilometragem", { inputmode: "numeric" }), inp("saldo", "Saldo disponível (R$)", { inputmode: "decimal" }))];
-      } else if (it.tipo === "reforco") {
-        campos = [inp("hora", "Horário (ex.: 18h00)"), inp("militares", "Militares (um por linha)", { tag: "textarea", rows: 4 })];
-      } else campos = [inp("texto", "Texto", { tag: "textarea", rows: 6 })];
+      const campos = LC.camposParticipacao(it.tipo, d, upd);
       { const c0 = classificar(it); setCat(c0.cat); vtrIn.value = c0.vtrs.join(", "); milTa.value = c0.mils.join("\n"); }
       upd();
       const classif = h("details", { class: "note small" }, h("summary", {}, "Classificação para o banco de dados (preenchida sozinha; corrija se precisar)"),

@@ -1,13 +1,12 @@
 /* Módulo Alterações (teste, enquanto o Livro de Partes digital não entra em uso):
    o auxiliar administrativo transcreve as participações (seção VII) do livro físico,
-   cada uma com classificação (tipo, viaturas, militares) e providências (despacho, memorando, cópia autêntica).
+   cada uma com classificação (tipo, viaturas, militares) e providências (ciente, despacho, memorando, cópia autêntica).
    Coleção: alteracoes/{id}. Acesso: administração e quem tem o perfil auxAdm. */
 (function () {
   const { h } = P;
-  const PROV = ["Despacho", "Memorando", "Cópia autêntica"];
-  const SIT = ["Pendente", "Concluída"];
+  const PROV = PV.TIPOS;
   const { semAcento, normVtr } = LC;
-  const it0 = (a) => ({ tipo: "livre", dados: { texto: a.texto || "" }, cat: a.cat, vtrs: a.vtrs, mils: a.mils });
+  const it0 = (a) => (a.tipo ? { tipo: a.tipo, dados: a.dados || {}, cat: a.cat, vtrs: a.vtrs, mils: a.mils } : { tipo: "livre", dados: { texto: a.texto || "" }, cat: a.cat, vtrs: a.vtrs, mils: a.mils });
 
   window.AltApp = {
     async inicio(main) {
@@ -31,74 +30,89 @@
   /* ---------- formulário ---------- */
   let ultimo = {}; // data, nº e Of de Dia do último lançamento, para lançar vários itens da mesma parte
   async function form(main, id) {
-    const a = id ? await P.db.get("alteracoes", id) : { data: ultimo.data || P.hoje(), numeroParte: ultimo.numeroParte || "", ofDia: ultimo.ofDia || "", texto: "", providencias: [] };
+    const a = id ? await P.db.get("alteracoes", id)
+      : { data: ultimo.data || P.hoje(), numeroParte: ultimo.numeroParte || "", ofDia: ultimo.ofDia || "", letra: ultimo.letra || "", tipo: "livre", dados: {}, providencias: [] };
     if (!a) return main.append(h("div", { class: "note warn" }, "Alteração não encontrada."), h("a", { class: "btn", href: "#" }, "Voltar"));
     const data = h("input", { type: "date", value: a.data, required: true });
     const num = h("input", { inputmode: "numeric", value: a.numeroParte || "", placeholder: "Ex.: 319" });
     const of = h("input", { list: "dl-of", value: a.ofDia || "", placeholder: "Posto, quadro e nome" });
-    const texto = h("textarea", { rows: 6, value: a.texto || "", placeholder: "Ex.: Informo que foi efetuado o abastecimento de combustível da VTR AR 132…" });
-    const cl = LC.blocoClassif(it0(a), () => ({ tipo: "livre", dados: { texto: texto.value } }));
-    texto.oninput = () => cl.upd();
-    const provs = (a.providencias || []).map((p) => ({ ...p }));
-    const boxProv = h("div", { class: "lines" });
-    const drawProv = () => {
-      boxProv.replaceChildren();
-      if (!provs.length) boxProv.append(h("p", { class: "muted small" }, "Nenhuma providência."));
-      provs.forEach((p, i) => {
-        const campo = (k, el) => { el.value = p[k] ?? ""; el.oninput = el.onchange = () => (p[k] = el.value); return el; };
-        boxProv.append(h("div", { class: "item" },
-          h("div", { class: "gf" },
-            h("label", { class: "f" }, "Providência", campo("tipo", h("select", {}, PROV.map((t) => h("option", { value: t }, t))))),
-            h("label", { class: "f" }, "Nº do documento", campo("numero", h("input", { placeholder: "Ex.: 012/2026" }))),
-            h("label", { class: "f" }, "Data", campo("data", h("input", { type: "date" }))),
-            h("label", { class: "f" }, "Situação", campo("situacao", h("select", {}, SIT.map((t) => h("option", { value: t }, t)))))),
-          h("label", { class: "f" }, "Destinatário / encaminhado a", campo("destino", h("input", { placeholder: "Ex.: 2º SGT BM Fulano; Seção B4; Comando" }))),
-          h("label", { class: "f" }, "Teor / observação", campo("descricao", h("textarea", { rows: 2 }))),
-          h("div", {}, h("button", { class: "ghost danger", onclick: () => { provs.splice(i, 1); drawProv(); } }, "Remover providência"))));
-      });
-      boxProv.append(h("div", { class: "row" }, PROV.map((t) => h("button", { onclick: () => { provs.push({ id: P.uid(), tipo: t, numero: "", data: P.hoje(), situacao: "Pendente", destino: "", descricao: "" }); drawProv(); } }, "+ " + t))));
+    const letra = h("input", { value: a.letra || "", maxlength: 3, placeholder: "Ex.: a", style: "max-width:90px" });
+    // modelo (igual ao livro digital); lançamentos antigos só têm texto → texto livre
+    let tipo = a.tipo || "livre", d = a.dados ? { ...a.dados } : { texto: a.texto || "" };
+    const atual = () => ({ tipo, dados: d });
+    const prev = h("div", { class: "note small", style: "white-space:pre-wrap" });
+    const cl = LC.blocoClassif(it0(a), atual);
+    const caixa = h("div", { class: "lines" });
+    const upd = () => { prev.textContent = LivroPDF.textoParticipacao(atual()) || "—"; cl.upd(); };
+    const botoes = h("div", { class: "row" });
+    const desenhar = () => {
+      botoes.replaceChildren(...LC.MODELOS.map(([t, n]) => h("button", { type: "button", class: t === tipo ? "primary" : "", onclick: () => {
+        if (t === tipo) return;
+        const txt = LivroPDF.textoParticipacao(atual());
+        tipo = t; d = t === "livre" ? { texto: txt } : LC.dadosIniciais(t); desenhar();
+      } }, n)));
+      caixa.replaceChildren(...LC.camposParticipacao(tipo, d, upd));
+      upd();
+      caixa.querySelector("input,textarea")?.focus();
     };
-    drawProv();
-
-    const salvar = async (outra) => {
-      if (!data.value) return P.toast("Informe a data da parte.", true);
-      if (!texto.value.trim()) return P.toast("Escreva o texto da alteração.", true);
-      const o = { data: data.value, numeroParte: num.value.trim(), ofDia: of.value.trim(), texto: texto.value.trim(), cat: a.cat, vtrs: a.vtrs, mils: a.mils,
+    const provs = (a.providencias || []).map((p) => ({ ...p }));
+    const montar = () => {
+      const o = { data: data.value, numeroParte: num.value.trim(), ofDia: of.value.trim(), letra: letra.value.trim(), tipo, dados: { ...d },
+        texto: LivroPDF.textoParticipacao(atual()).trim(), cat: a.cat, vtrs: a.vtrs, mils: a.mils,
         providencias: provs, atualizadoEm: P.agora(), atualizadoPor: P.me.id, atualizadoPorNome: P.nomeMil(P.me) };
+      const u = LC.acharUsuario(o.ofDia); o.ofDiaUid = u ? u.id : "";
       cl.guardar(o);
+      return o;
+    };
+    const gravar = async () => {
+      const o = montar();
+      if (!o.data) throw new Error("Informe a data da parte.");
+      if (!o.texto) throw new Error("Preencha a alteração.");
       for (const k of ["cat", "vtrs", "mils"]) if (o[k] === undefined) o[k] = P.DEL;
+      if (id) await P.db.update("alteracoes", id, o);
+      else {
+        for (const k of ["cat", "vtrs", "mils"]) if (o[k] === P.DEL) delete o[k];
+        const r = await P.db.add("alteracoes", { ...o, criadoEm: P.agora(), criadoPor: P.me.id, criadoPorNome: P.nomeMil(P.me) });
+        id = r?.id || r; Object.assign(a, { criadoPor: P.me.id });
+        history.replaceState(null, "", "#/editar/" + id);
+      }
+      ultimo = { data: o.data, numeroParte: o.numeroParte, ofDia: o.ofDia, letra: proxLetra(o.letra) };
+      return o;
+    };
+    const ctx = () => { const o = montar(); return { data: o.data, numeroParte: o.numeroParte, ofDia: o.ofDia, letra: o.letra, texto: o.texto }; };
+    const boxProv = PV.editor(provs, ctx, { persistir: gravar });
+    const salvar = async (outra) => {
       try {
-        if (id) await P.db.update("alteracoes", id, o);
-        else {
-          for (const k of ["cat", "vtrs", "mils"]) if (o[k] === P.DEL) delete o[k];
-          await P.db.add("alteracoes", { ...o, criadoEm: P.agora(), criadoPor: P.me.id, criadoPorNome: P.nomeMil(P.me) });
-        }
-        ultimo = { data: o.data, numeroParte: o.numeroParte, ofDia: o.ofDia };
+        await gravar();
         P.toast("Alteração salva.");
-        if (outra) { if (location.hash === "#/nova") rota(P.$("#main")); else location.hash = "#/nova"; }
-        else location.hash = "#/";
-      } catch (er) { console.error(er); P.toast("Erro ao salvar: " + er.message, true); }
+        if (outra) location.hash = "#/nova"; else location.hash = "#/";
+      } catch (er) { console.error(er); P.toast(er.message.startsWith("Informe") || er.message.startsWith("Preencha") ? er.message : "Erro ao salvar: " + er.message, true); }
     };
     main.append(...[
       h("div", { class: "row spread" }, h("h2", {}, id ? "Editar alteração" : "Lançar alteração"), h("a", { class: "btn", href: "#" }, "Voltar")),
       h("section", { class: "panel" }, h("h3", {}, "Parte"),
-        h("div", { class: "gf" }, h("label", { class: "f" }, "Data da parte", data), h("label", { class: "f" }, "Nº da parte", num), h("label", { class: "f" }, "Oficial de Dia", of))),
+        h("div", { class: "gf" }, h("label", { class: "f" }, "Data da parte", data), h("label", { class: "f" }, "Nº da parte", num),
+          h("label", { class: "f" }, "Oficial de Dia", of), h("label", { class: "f" }, "Letra do item", letra))),
       h("section", { class: "panel" }, h("h3", {}, "VII – Participação"),
-        h("p", { class: "small muted" }, "Copie o texto de um item da participação do livro (um item por lançamento). \"Participo a V.Sª que:\" não precisa ser copiado."),
-        texto,
+        h("p", { class: "small muted" }, "Escolha o modelo (igual ao do livro) e preencha os campos; o texto padrão é montado sozinho. Para outros casos, use \"Texto livre\" e copie o item do livro. \"Participo a V.Sª que:\" não precisa ser copiado."),
+        botoes, caixa,
+        h("h3", {}, "Como fica no livro"), prev,
         h("div", { class: "note small" }, h("b", {}, "Classificação para os filtros "), h("span", { class: "muted" }, "(preenchida sozinha a partir do texto; corrija se precisar)"),
           h("div", { class: "gf", style: "margin-top:10px;align-items:start" }, cl.campos))),
-      h("section", { class: "panel" }, h("h3", {}, "Providências"), boxProv),
+      h("section", { class: "panel" }, h("h3", {}, "Providências"),
+        h("p", { class: "small muted" }, "Ciente, despacho, memorando ou cópia autêntica. O memorando e a cópia autêntica saem prontos em PDF com os dados desta alteração e a numeração do ano."),
+        boxProv),
       a.criadoPorNome ? h("p", { class: "small muted" }, `Lançada por ${a.criadoPorNome} em ${P.horaBR(a.criadoEm)}` + (a.atualizadoPorNome ? ` · última alteração por ${a.atualizadoPorNome} em ${P.horaBR(a.atualizadoEm)}` : "")) : null,
       h("div", { class: "sticky-actions row" },
         h("button", { class: "primary", onclick: () => salvar(false) }, "Salvar"),
-        id ? null : h("button", { onclick: () => salvar(true) }, "Salvar e lançar outra da mesma parte"),
+        h("button", { onclick: () => salvar(true) }, "Salvar e lançar outra da mesma parte"),
         id && (P.isAdmin() || a.criadoPor === P.me.id) ? h("button", { class: "ghost danger", onclick: async () => {
           if (!confirm("Excluir esta alteração?")) return;
           await P.db.del("alteracoes", id); P.toast("Excluída."); location.hash = "#/";
         } }, "Excluir") : null)].filter(Boolean));
-    if (!id) texto.focus();
+    desenhar();
   }
+  const proxLetra = (l) => (/^[a-y]$/i.test(l) ? String.fromCharCode(l.charCodeAt(0) + 1) : "");
 
   /* ---------- lista com filtros ---------- */
   const filtros = { de: P.hoje().slice(0, 4) + "-01-01", ate: P.hoje(), tipo: "", vtr: "", mil: "", txt: "", prov: "" };
@@ -140,24 +154,22 @@
         const ps = l.providencias || [];
         return (!F.tipo || l.k.cat === F.tipo) && (!F.vtr || l.k.vtrs.includes(F.vtr))
           && (!m || semAcento(l.k.mils.join(" ") + " " + l.texto).includes(m)) && (!t || semAcento(l.texto).includes(t))
-          && (!F.prov || (F.prov === "sem" ? !ps.length : F.prov === "pendente" ? ps.some((p) => p.situacao !== "Concluída") : ps.some((p) => p.tipo === F.prov)));
+          && (!F.prov || (F.prov === "sem" ? !ps.length : F.prov === "pendente" ? ps.some((p) => p.tipo !== "Ciente" && p.situacao !== "Concluída") : ps.some((p) => p.tipo === F.prov)));
       });
     }
-    const provChip = (p) => h("span", { class: "chip " + (p.situacao === "Concluída" ? "ok" : "warn"), title: [p.destino, p.descricao].filter(Boolean).join(" · ") },
-      p.tipo + (p.numero ? " " + p.numero : "") + (p.situacao === "Concluída" ? " ✓" : ""));
     function mostrar() {
       const ls = filtradas();
       const cont = (f) => { const m = new Map(); ls.forEach((l) => [].concat(f(l)).forEach((k) => k && m.set(k, (m.get(k) || 0) + 1))); return [...m].sort((a, b) => b[1] - a[1]); };
       const resumo = (titulo, pares, sel) => h("div", { class: "row", style: "gap:6px" }, h("span", { class: "small muted", style: "min-width:100px" }, titulo),
         pares.slice(0, 12).map(([k, n]) => h("button", { class: "chip", style: "border:0;cursor:pointer", onclick: () => { sel.value = k; mostrar(); } }, `${k} · ${n}`)));
-      const pend = ls.filter((l) => (l.providencias || []).some((p) => p.situacao !== "Concluída")).length;
+      const pend = ls.filter((l) => (l.providencias || []).some((p) => p.tipo !== "Ciente" && p.situacao !== "Concluída")).length;
       const tb = h("tbody", {}, ls.map((l) => h("tr", { style: "cursor:pointer", onclick: (ev) => { if (!ev.target.closest("a")) location.hash = "#/editar/" + l.id; } },
         h("td", { style: "white-space:nowrap" }, h("a", { href: "#/editar/" + l.id }, P.dataBR(l.data)), h("div", { class: "small muted mono" }, l.numeroParte ? "nº " + l.numeroParte : "")),
         h("td", {}, h("span", { class: "chip info" }, l.k.cat)),
         h("td", { class: "small", style: "white-space:nowrap" }, l.k.vtrs.join(", ")),
         h("td", { class: "small" }, l.k.mils.join("; ")),
         h("td", { class: "small", style: "white-space:pre-wrap;min-width:240px" }, l.texto),
-        h("td", {}, h("div", { class: "row", style: "gap:4px" }, (l.providencias || []).length ? l.providencias.map(provChip) : h("span", { class: "small muted" }, "—"))))));
+        h("td", {}, h("div", { class: "row", style: "gap:4px" }, (l.providencias || []).length ? PV.chips(l.providencias) : h("span", { class: "small muted" }, "—"))))));
       res.replaceChildren(h("section", { class: "panel" },
         h("div", { class: "row spread" }, h("h3", {}, `${ls.length} alteração(ões)` + (pend ? ` · ${pend} com providência pendente` : "")),
           h("div", { class: "row" },
@@ -174,7 +186,7 @@
       const q = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
       const linhasCsv = [["Data da parte", "Parte nº", "Oficial de Dia", "Tipo", "Viaturas", "Militares", "Alteração", "Providências", "Lançada por"].map(q).join(";")];
       for (const l of ls) linhasCsv.push([P.dataBR(l.data), l.numeroParte, l.ofDia, l.k.cat, l.k.vtrs.join(", "), l.k.mils.join("; "), l.texto,
-        (l.providencias || []).map((p) => [p.tipo, p.numero, P.dataBR(p.data), p.destino, p.situacao, p.descricao].filter(Boolean).join(" – ")).join(" | "), l.criadoPorNome].map(q).join(";"));
+        (l.providencias || []).map((p) => [p.tipo, p.numero, P.dataBR(p.data), p.por, p.destino, p.tipo === "Ciente" ? "" : p.situacao, p.descricao].filter(Boolean).join(" – ")).join(" | "), l.criadoPorNome].map(q).join(";"));
       P.baixar(new TextEncoder().encode("﻿" + linhasCsv.join("\r\n")), `alteracoes_${F.de}_a_${F.ate}.csv`, "text/csv;charset=utf-8");
     }
     [fTipo, fVtr, fProv].forEach((e) => (e.onchange = mostrar));

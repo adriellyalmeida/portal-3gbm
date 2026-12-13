@@ -29,8 +29,13 @@ Guia para o Claude trabalhar neste repositório. Responda em português.
 - `config/livro`: listas (funções, viaturas, rádios, situações, armamento, tipos de documento da juntada, tipos de alteração), cidade e destinatário.
 
 ## Alterações (`/alteracoes/`, teste enquanto o livro digital não entra em uso)
-- `alteracoes/{id}`: `data` (da parte), `numeroParte`, `ofDia` (texto), `texto` (um item da participação), `cat`/`vtrs`/`mils` (só se marcados à mão), `providencias` [{`tipo`: Despacho | Memorando | Cópia autêntica, `numero`, `data`, `destino`, `descricao`, `situacao`: Pendente | Concluída}], `criadoPor`, `criadoPorNome`.
-- Acesso: `auxAdm` e administração (lê, cria, edita); exclui quem criou ou a administração.
+- `alteracoes/{id}`: `data` (da parte), `numeroParte`, `ofDia` (texto) e `ofDiaUid` (se o nome bate com o efetivo), `letra` (do item), `tipo` + `dados` (mesmos modelos do livro: substituição, abastecimento, reforço, livre; lançamentos antigos só têm `texto` e valem como livre), `texto` (texto padrão montado, para busca), `cat`/`vtrs`/`mils` (só se marcados à mão), `providencias` [ver abaixo], `criadoPor`, `criadoPorNome`.
+- Acesso: `auxAdm` e administração (lê, cria, edita); exclui quem criou ou a administração. O Oficial de Dia lê as suas (`ofDiaUid`), em "Minhas partes" do livro.
+
+## Providências (`assets/providencias.js`, `PV`)
+- Tipos: Ciente, Despacho, Memorando, Cópia autêntica. Campos: `id`, `tipo`, `data`, `numero`, `situacao` (Pendente | Concluída; Ciente não fica pendente), `destino`, `descricao`, `por` (Ciente), `assunto`/`prazo`/`acerca` (Memorando), `letra`/`texto` (Cópia).
+- Memorando e Cópia autêntica geram PDF no modelo do 3º GBM com os dados da parte e do item, numerados por ano em `config/numMemorando` e `config/numCopia` (próximo nº ajustável em Configurações). Emitente, destinatário padrão da cópia e rodapé ficam em `config/livro` (`docEmitente`, `copiaDestino`, `docRodape`), preenchidos na tela Configurações do site, nunca no repositório.
+- No livro digital: `partes.providencias` = {idDoItem: [providências]}, só a administração edita; o ciente continua em `cientes`. Quem está na parte vê os dois.
 - A classificação e os padrões do livro ficam em `assets/livro-comum.js` (`LC`), usado pelos dois módulos. O Banco de dados do livro também mostra esses lançamentos ("livro físico").
 
 ## Testar
