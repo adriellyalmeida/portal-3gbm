@@ -1,0 +1,660 @@
+/* Livro de Partes do 3º GBM.
+   Fluxo: B1 designa o serviço do dia (Of de Dia, Adjunto, Auxiliar) → Adjunto redige → Of de Dia revisa e fecha (gera o PDF)
+   → Of de Dia assina no gov.br e envia o arquivo assinado → Administração dá ciente nos itens e o visto (gov.br) → PDF final.
+   Coleções: servico/{AAAA-MM-DD} (designação e nº da parte), partes/{AAAA-MM-DD} (conteúdo), config/livro, arquivos (PDFs e anexos). */
+(function () {
+  const { h } = P;
+  const L = LivroPDF;
+  const STATUS = {
+    aberta: ["Em preenchimento", "warn"], revisao: ["Revisão do Of de Dia", "info"], fechada: ["Aguardando assinatura", "info"],
+    assinada: ["Aguardando visto", "red"], visada: ["Concluída", "ok"],
+  };
+  const ETAPAS = [["aberta", "Adjunto redige"], ["revisao", "Of de Dia revisa"], ["fechada", "Assinatura gov.br"], ["assinada", "Visto"], ["visada", "Concluída"]];
+  const CFG_PADRAO = {
+    cidade: "Ananindeua-PA",
+    destinatario: "Subcomandante do 3º GBM",
+    funcoes: ["Of de Dia e Cmt do SOS", "Adjunto e Fiscal de Dia", "Chefe GU de Incêndio", "Chefe GU de Salvamento", "Condutor ABT 49", "Condutor AT 15", "Condutor AR 132",
+      "Condutor UR", "Auxiliar ATP", "Componente ABT 1", "Componente ABT 2", "Componente ABT 3", "Componente AR 1", "Componente AR 2", "Socorrista UR 1", "Socorrista UR 2"],
+    viaturas: ["ABT 49", "AT 15", "AR 132", "AR 96", "APS 98", "UR 112"],
+    radios: [["", "Of de Dia e Cmt do SOS"], ["", "Adjunto e Fiscal de Dia"], ["", "Chefe da Guarnição"], ["", "Condutor ABT 49"], ["", "Condutor AT 15"], ["", "Condutor UR"], ["", "Comunicação"], ["", "Ponto a ponto"]].map(([rp, destino]) => ({ rp, destino })),
+    situacoesRadio: ["Recolhido", "À disposição do Of de Dia", "Base, bateria e microfone"],
+    armamento: [{ qtd: 1, desc: "Pistola Taurus PT840" }, { qtd: 50, desc: "Munição PT840" }, { qtd: 3, desc: "Carregadores" }, { qtd: 1, desc: "Colete balístico" }],
+    tiposDoc: [
+      { s: "mapa de atividade diária", p: "mapas de atividade diária", f: false },
+      { s: "mapa de controle", p: "mapas de controle", f: false },
+      { s: "autorização de serviço", p: "autorizações de serviço", f: true },
+      { s: "permuta de serviço", p: "permutas de serviço", f: true },
+      { s: "ticket de abastecimento de combustível", p: "tickets de abastecimento de combustível", f: false },
+      { s: "ficha de APH", p: "fichas de APH", f: true },
+      { s: "outro documento", p: "outros documentos", f: false },
+    ],
+  };
+  let CFG = CFG_PADRAO;
+  const PAPEL = { ofDia: "Oficial de Dia", adjunto: "Adjunto", auxiliar: "Auxiliar" };
+
+  async function carregarCfg() {
+    const c = await P.db.get("config", "livro").catch(() => null);
+    CFG = { ...CFG_PADRAO, ...(c || {}) };
+  }
+  function datalists(us) {
+    document.querySelectorAll("datalist.dl").forEach((d) => d.remove());
+    document.body.append(
+      h("datalist", { id: "dl-mil", class: "dl" }, us.map((u) => h("option", { value: P.nomeMil(u) }))),
+      h("datalist", { id: "dl-vtr", class: "dl" }, CFG.viaturas.map((v) => h("option", { value: v }))),
+      h("datalist", { id: "dl-func", class: "dl" }, CFG.funcoes.map((v) => h("option", { value: v }))),
+      h("datalist", { id: "dl-sit", class: "dl" }, CFG.situacoesRadio.map((v) => h("option", { value: v }))));
+  }
+
+  window.LivroApp = {
+    async inicio(main) {
+      await carregarCfg();
+      datalists(await P.usuarios());
+      const go = () => { window.scrollTo(0, 0); rota(main); };
+      window.onhashchange = go; go();
+    },
+  };
+  function rota(root) {
+    // cada navegação usa um contêiner novo: telas antigas ainda carregando não escrevem na tela atual
+    const main = h("div", { style: "display:flex;flex-direction:column;gap:18px" });
+    root.replaceChildren(main);
+    const hs = location.hash.replace(/^#\/?/, "").split("/");
+    if (hs[0] === "parte" && /^\d{4}-\d\d-\d\d$/.test(hs[1] || "")) return telaParte(main, hs[1]);
+    if (hs[0] === "designar" && P.isB1()) return telaDesignar(main, hs[1]);
+    if (hs[0] === "config" && P.isAdmin()) return telaConfig(main);
+    return telaLista(main, hs[0] === "mes" ? hs[1] : null);
+  }
+  const mesAtual = () => P.hoje().slice(0, 7);
+  const mesNav = (mes, base) => {
+    const [a, m] = mes.split("-").map(Number);
+    const prox = (d) => { const x = new Date(a, m - 1 + d, 1); return `${x.getFullYear()}-${P.pad(x.getMonth() + 1)}`; };
+    return h("div", { class: "row" }, h("a", { class: "btn", href: base + prox(-1), "aria-label": "Mês anterior" }, "‹"),
+      h("b", { style: "min-width:150px;text-align:center;text-transform:capitalize" }, P.MESES[m - 1] + " " + a),
+      h("a", { class: "btn", href: base + prox(1), "aria-label": "Próximo mês" }, "›"));
+  };
+  const diasDoMes = (mes) => { const [a, m] = mes.split("-").map(Number); const n = new Date(a, m, 0).getDate(); return [...Array(n).keys()].map((i) => `${mes}-${P.pad(i + 1)}`); };
+  const chip = (st) => h("span", { class: "chip " + (STATUS[st]?.[1] || "") }, STATUS[st]?.[0] || "Não iniciada");
+
+  /* ---------- lista ---------- */
+  async function telaLista(main, mes) {
+    mes = mes || mesAtual();
+    const topo = h("div", { class: "row spread" }, h("h2", {}, "Livro de Partes"),
+      h("div", { class: "row" },
+        P.isB1() ? h("a", { class: "btn", href: "#/designar/" + mes }, "Designar serviço") : null,
+        P.isAdmin() ? h("a", { class: "btn", href: "#/config" }, "Configurações") : null));
+    main.append(topo);
+    const hoje = P.hoje();
+    if (P.isAdmin()) {
+      main.append(mesNav(mes, "#/mes/"));
+      const [svs, ps] = await Promise.all([
+        P.db.list("servico", [["data", ">=", mes + "-01"], ["data", "<=", mes + "-31"]]),
+        P.db.list("partes", [["data", ">=", mes + "-01"], ["data", "<=", mes + "-31"]])]);
+      const pm = Object.fromEntries(ps.map((p) => [p.id, p]));
+      const pend = ps.filter((p) => p.status === "assinada").length;
+      if (pend) main.append(h("div", { class: "note warn" }, `${pend} parte(s) aguardando o seu visto.`));
+      const tb = h("tbody");
+      for (const sv of svs.sort((a, b) => (a.data < b.data ? 1 : -1))) {
+        const p = pm[sv.id];
+        tb.append(h("tr", {},
+          h("td", {}, h("a", { href: "#/parte/" + sv.id }, h("b", {}, P.dataBR(sv.data))), h("div", { class: "small muted" }, P.diaSemana(sv.data))),
+          h("td", { class: "mono" }, sv.numero ? P.pad(sv.numero) : "—"),
+          h("td", {}, sv.ofDia?.nome || "—", h("div", { class: "small muted" }, "Adj: " + (sv.adjunto?.nome || "—"))),
+          h("td", {}, p ? chip(p.status) : sv.data > hoje ? h("span", { class: "chip" }, "Futura") : chip(null)),
+          h("td", {}, h("a", { class: "btn", href: "#/parte/" + sv.id }, p?.status === "assinada" ? "Dar visto" : "Abrir"))));
+      }
+      main.append(h("section", { class: "panel" }, svs.length
+        ? h("div", { class: "scroll" }, h("table", { class: "t" }, h("thead", {}, h("tr", {}, ["Data", "Nº", "Of de Dia / Adjunto", "Situação", ""].map((t) => h("th", {}, t)))), tb))
+        : h("p", { class: "muted" }, "Nenhum serviço designado neste mês. ", P.isB1() ? h("a", { href: "#/designar/" + mes }, "Designar serviço") : null)));
+      return;
+    }
+    // militar: só as partes em que está designado
+    const svs = (await P.db.list("servico", [["membros", "array-contains", P.me.id]])).sort((a, b) => (a.data < b.data ? 1 : -1));
+    const box = h("section", { class: "panel" }, h("h3", {}, "Minhas partes"));
+    main.append(box);
+    if (!svs.length) box.append(h("p", { class: "muted" }, "Você ainda não foi designado para nenhum serviço."));
+    for (const sv of svs.slice(0, 60)) {
+      const papeis = Object.keys(PAPEL).filter((k) => sv[k]?.uid === P.me.id).map((k) => PAPEL[k]).join(", ");
+      const st = h("span", {});
+      P.db.get("partes", sv.id).then((p) => st.append(p ? chip(p.status) : sv.data > hoje ? h("span", { class: "chip" }, "Futura") : chip(null))).catch(() => {});
+      box.append(h("a", { class: "item", href: "#/parte/" + sv.id, style: "color:inherit;text-decoration:none" },
+        h("div", { class: "row spread" }, h("b", {}, P.dataBR(sv.data) + " · " + P.diaSemana(sv.data)), st),
+        h("span", { class: "small muted" }, papeis + (sv.numero ? " · Parte nº " + P.pad(sv.numero) : ""))));
+    }
+  }
+
+  /* ---------- designação do serviço (B1) ---------- */
+  async function telaDesignar(main, mes) {
+    mes = mes || mesAtual();
+    main.append(h("div", { class: "row spread" }, h("h2", {}, "Designar serviço"), h("a", { class: "btn", href: "#/mes/" + mes }, "Voltar")),
+      mesNav(mes, "#/designar/"),
+      h("p", { class: "muted small" }, "Para cada dia, indique o Oficial de Dia, o Adjunto (redige a parte) e o Auxiliar mais antigo (anexa os mapas). Só quem está designado no dia consegue abrir e preencher a parte. O número da parte é dado na ordem em que os dias são salvos pela primeira vez."));
+    const us = await P.usuarios();
+    const ofs = us.filter(P.ehOficial), pracas = us;
+    const svs = Object.fromEntries((await P.db.list("servico", [["data", ">=", mes + "-01"], ["data", "<=", mes + "-31"]])).map((s) => [s.id, s]));
+    const sel = (lista, val) => { const s = h("select", {}, h("option", { value: "" }, "—"), lista.map((u) => h("option", { value: u.id }, P.nomeMil(u)))); s.value = val || ""; return s; };
+    const linhas = [];
+    const tb = h("tbody");
+    for (const d of diasDoMes(mes)) {
+      const sv = svs[d] || {};
+      const r = { d, sv, of: sel(ofs, sv.ofDia?.uid), adj: sel(pracas, sv.adjunto?.uid), aux: sel(pracas, sv.auxiliar?.uid) };
+      linhas.push(r);
+      tb.append(h("tr", {}, h("td", {}, h("b", {}, d.slice(8)), h("div", { class: "small muted" }, P.diaSemana(d).slice(0, 3))),
+        h("td", { class: "mono" }, sv.numero ? P.pad(sv.numero) : ""), h("td", {}, r.of), h("td", {}, r.adj), h("td", {}, r.aux)));
+    }
+    const salvar = h("button", { class: "primary", onclick: async () => {
+      salvar.disabled = true;
+      let n = 0;
+      try {
+        for (const r of linhas) {
+          const v = { of: r.of.value, adj: r.adj.value, aux: r.aux.value };
+          const ant = { of: r.sv.ofDia?.uid || "", adj: r.sv.adjunto?.uid || "", aux: r.sv.auxiliar?.uid || "" };
+          if (v.of === ant.of && v.adj === ant.adj && v.aux === ant.aux) continue;
+          if (!v.of && !v.adj && !v.aux && !r.sv.data) continue;
+          const pessoa = (id) => { const u = us.find((x) => x.id === id); return u ? { uid: u.id, nome: P.nomeMil(u) } : null; };
+          const doc = { data: r.d, ofDia: pessoa(v.of), adjunto: pessoa(v.adj), auxiliar: pessoa(v.aux), membros: [v.of, v.adj, v.aux].filter(Boolean),
+            atualizadoEm: P.agora(), atualizadoPor: P.me.id };
+          if (!r.sv.numero && v.of) doc.numero = await P.db.proximoNumero(+r.d.slice(0, 4));
+          await P.db.set("servico", r.d, doc, true);
+          n++;
+        }
+        P.toast(n ? `${n} dia(s) salvos.` : "Nada mudou.");
+        rota(P.$("#main"));
+      } catch (er) { console.error(er); P.toast("Erro ao salvar: " + er.message, true); salvar.disabled = false; }
+    } }, "Salvar mês");
+    main.append(h("section", { class: "panel" }, h("div", { class: "scroll" }, h("table", { class: "t" },
+      h("thead", {}, h("tr", {}, ["Dia", "Nº", "Oficial de Dia", "Adjunto", "Auxiliar"].map((t) => h("th", {}, t)))), tb))),
+      h("div", { class: "sticky-actions" }, salvar));
+  }
+
+  /* ---------- configurações (administração) ---------- */
+  async function telaConfig(main) {
+    const linhas = (a) => a.join("\n");
+    const ta = (v, rows) => h("textarea", { rows: rows || 6, value: v });
+    const f = {
+      cidade: h("input", { value: CFG.cidade }), destinatario: h("input", { value: CFG.destinatario }),
+      funcoes: ta(linhas(CFG.funcoes), 10), viaturas: ta(linhas(CFG.viaturas)),
+      radios: ta(linhas(CFG.radios.map((r) => `${r.rp} ; ${r.destino}`)), 8), situacoesRadio: ta(linhas(CFG.situacoesRadio), 4),
+      armamento: ta(linhas(CFG.armamento.map((a) => `${a.qtd} ; ${a.desc}`))),
+      tiposDoc: ta(linhas(CFG.tiposDoc.map((t) => `${t.s} ; ${t.p} ; ${t.f ? "f" : "m"}`)), 8),
+    };
+    main.append(h("div", { class: "row spread" }, h("h2", {}, "Configurações do livro"), h("a", { class: "btn", href: "#" }, "Voltar")),
+      h("section", { class: "panel" },
+        h("p", { class: "small muted" }, "Estas listas preenchem cada parte nova. Uma linha por item. Mudanças valem para as partes criadas depois."),
+        h("div", { class: "gf" }, h("label", { class: "f" }, "Cidade (local da assinatura)", f.cidade), h("label", { class: "f" }, "Destinatário (campo \"A:\")", f.destinatario)),
+        h("div", { class: "gf", style: "align-items:start" },
+          h("label", { class: "f" }, "II – Funções da escala de serviço", f.funcoes),
+          h("label", { class: "f" }, "Viaturas", f.viaturas),
+          h("label", { class: "f" }, "III – Rádios HT (RP ; destino)", f.radios),
+          h("label", { class: "f" }, "Situações sugeridas dos rádios", f.situacoesRadio),
+          h("label", { class: "f" }, "VI – Armamento (quantidade ; descrição)", f.armamento),
+          h("label", { class: "f" }, "IX – Tipos de documento (singular ; plural ; f ou m)", f.tiposDoc)),
+        h("div", {}, h("button", { class: "primary", onclick: async () => {
+          const ls = (t) => t.value.split("\n").map((s) => s.trim()).filter(Boolean);
+          const cols = (t) => ls(t).map((l) => l.split(";").map((x) => x.trim()));
+          const nova = {
+            cidade: f.cidade.value.trim(), destinatario: f.destinatario.value.trim(),
+            funcoes: ls(f.funcoes), viaturas: ls(f.viaturas), situacoesRadio: ls(f.situacoesRadio),
+            radios: cols(f.radios).map(([rp, destino]) => ({ rp: rp || "", destino: destino || "" })),
+            armamento: cols(f.armamento).map(([q, d]) => ({ qtd: +q || 0, desc: d || "" })),
+            tiposDoc: cols(f.tiposDoc).map(([s, p, g]) => ({ s, p: p || s, f: /^f/i.test(g || "") })),
+          };
+          await P.db.set("config", "livro", nova);
+          CFG = { ...CFG_PADRAO, ...nova }; datalists(await P.usuarios());
+          P.toast("Configurações salvas.");
+        } }, "Salvar"))));
+  }
+
+  /* ---------- parte ---------- */
+  function conteudoInicial(sv, ant, prox) {
+    const esc = CFG.funcoes.map((funcao) => ({ funcao, nome: "" }));
+    if (esc[0]) esc[0].nome = sv.ofDia?.nome || "";
+    const adj = esc.find((e) => /adjunto/i.test(e.funcao)); if (adj) adj.nome = sv.adjunto?.nome || "";
+    return {
+      antecessor: ant?.ofDia?.nome || "", sucessor: prox?.ofDia?.nome || "",
+      escala: esc,
+      radios: CFG.radios.map((r) => ({ ...r, situacao: "" })),
+      refletor: "Sem alteração.", combustivel: "Não foi utilizado.",
+      armamento: CFG.armamento.map((a) => ({ ...a })),
+      participacoes: [], ocorrencias: [],
+    };
+  }
+
+  async function telaParte(main, data) {
+    const sv = await P.db.get("servico", data);
+    main.append(h("div", { class: "row spread" }, h("h2", {}, "Parte de " + P.dataBR(data)), h("a", { class: "btn", href: "#/mes/" + data.slice(0, 7) }, "Voltar")));
+    if (!sv || !sv.ofDia) return main.append(h("div", { class: "note warn" }, "Este dia ainda não tem Oficial de Dia designado. A B1 faz isso em \"Designar serviço\"."));
+    const eu = P.me.id;
+    const R = { ofDia: sv.ofDia?.uid === eu, adjunto: sv.adjunto?.uid === eu, auxiliar: sv.auxiliar?.uid === eu, admin: P.isAdmin() };
+    if (!R.ofDia && !R.adjunto && !R.auxiliar && !R.admin) return main.append(h("div", { class: "note warn" }, "Você não está designado para este serviço."));
+    let p = await P.db.get("partes", data);
+    if (!p) {
+      if (data > P.hoje() && !R.admin) return main.append(h("div", { class: "note" }, "A parte deste dia poderá ser preenchida a partir de " + P.dataBR(data) + "."));
+      if (!(R.adjunto || R.ofDia || R.admin)) return main.append(h("div", { class: "note" }, "O Adjunto ainda não começou a parte deste dia."));
+      const [ant, prox] = await Promise.all([P.db.get("servico", P.isoAdd(data, -1)), P.db.get("servico", P.isoAdd(data, 1))]);
+      p = { data, status: "aberta", versao: 1, conteudo: conteudoInicial(sv, ant, prox), juntada: [], cientes: {}, pdf: {},
+        criadoEm: P.agora(), criadoPor: eu, historico: [{ em: P.agora(), por: P.nomeMil(P.me), acao: "Parte iniciada" }] };
+      await P.db.set("partes", data, p);
+      p.id = data;
+    }
+    new Editor(main, sv, p, R).render();
+  }
+
+  class Editor {
+    constructor(main, sv, p, R) { this.main = main; this.sv = sv; this.p = p; this.R = R; this.salvando = null; this.sujo = false; }
+    get st() { return this.p.status; }
+    get podeTexto() { const { R, st } = this; return (st === "aberta" && (R.adjunto || R.ofDia || R.admin)) || (st === "revisao" && (R.ofDia || R.admin)); }
+    get podeJuntada() { return this.podeTexto || (["aberta", "revisao"].includes(this.st) && this.R.auxiliar); }
+    get c() { return this.p.conteudo; }
+
+    render() {
+      const { main, sv, p, R } = this;
+      this.resumos = [];
+      while (main.children.length > 1) main.lastChild.remove();
+      const papeis = Object.keys(PAPEL).filter((k) => R[k]).map((k) => PAPEL[k]);
+      if (R.admin) papeis.push("Administração");
+      const idx = ETAPAS.findIndex((e) => e[0] === p.status);
+      main.append(
+        h("section", { class: "panel hl" },
+          h("div", { class: "row spread" }, h("div", {}, h("b", { style: "font:700 22px/1.1 var(--f-display)" }, `PARTE Nº ${P.pad(sv.numero || 0)}/${p.data.slice(0, 4)}`),
+            h("div", { class: "muted small" }, P.dataExt(p.data) + " · " + P.diaSemana(p.data))), chip(p.status)),
+          h("div", { class: "steps" }, ETAPAS.map(([k, t], i) => h("span", { class: i < idx ? "done" : i === idx ? "on" : "" }, t))),
+          h("div", { class: "gf small" },
+            h("div", {}, h("span", { class: "muted" }, "Oficial de Dia"), h("br"), h("b", {}, sv.ofDia?.nome || "—")),
+            h("div", {}, h("span", { class: "muted" }, "Adjunto"), h("br"), h("b", {}, sv.adjunto?.nome || "—")),
+            h("div", {}, h("span", { class: "muted" }, "Auxiliar"), h("br"), h("b", {}, sv.auxiliar?.nome || "—")),
+            h("div", {}, h("span", { class: "muted" }, "Você"), h("br"), h("b", {}, papeis.join(", ")))),
+          this.avisoEtapa()));
+      this.status = h("span", { class: "small muted" });
+      const secoes = this.secoes();
+      main.append(...secoes, this.acoes());
+    }
+
+    avisoEtapa() {
+      const { R, st } = this;
+      const m = {
+        aberta: R.adjunto ? "Preencha a parte durante o serviço. Tudo é salvo automaticamente. Ao terminar, envie para a revisão do Oficial de Dia."
+          : R.auxiliar ? "Anexe os mapas e demais documentos na seção IX – Juntada de documentos."
+          : "O Adjunto está preenchendo. O Oficial de Dia também pode editar.",
+        revisao: R.ofDia ? "Revise e corrija o que precisar. Depois clique em \"Fechar e gerar PDF\"." : "Com o Oficial de Dia para revisão.",
+        fechada: R.ofDia ? "Baixe o PDF, assine no gov.br e envie aqui o arquivo assinado." : "Aguardando o Oficial de Dia assinar no gov.br.",
+        assinada: R.admin ? "Dê o ciente nas participações, baixe o PDF assinado, assine o visto no gov.br e envie aqui." : "Assinada. Aguardando o visto da administração.",
+        visada: "Parte concluída, com assinatura do Oficial de Dia e visto.",
+      }[st];
+      return h("div", { class: "note" + (st === "assinada" && R.admin ? " warn" : "") }, m);
+    }
+
+    /* salva o conteúdo (com conferência de versão para não sobrescrever outra pessoa) */
+    agendar() {
+      this.atualizar();
+      this.sujo = true;
+      this.status.textContent = "Alterações não salvas…";
+      clearTimeout(this.t);
+      this.t = setTimeout(() => this.salvar(), 1200);
+    }
+    async salvar() {
+      if (!this.sujo) return;
+      if (this.salvando) return this.salvando.then(() => this.salvar());
+      this.sujo = false;
+      this.salvando = (async () => {
+        try {
+          const atual = await P.db.get("partes", this.p.id);
+          if (atual.versao !== this.p.versao) {
+            const r = await P.dialogo("Parte alterada por outra pessoa", h("p", {}, "Alguém salvou esta parte enquanto você editava. Recarregar mostra a versão mais nova (suas últimas alterações se perdem). Sobrescrever mantém a sua versão."),
+              [["Recarregar", "rec"], ["Sobrescrever", "ok", "primary"]]);
+            if (r !== "ok") { this.p = atual; return this.render(); }
+          }
+          const v = (atual.versao || 0) + 1;
+          await P.db.update("partes", this.p.id, { conteudo: this.c, versao: v, atualizadoEm: P.agora(), atualizadoPor: P.me.id });
+          this.p.versao = v;
+          this.status.textContent = "Salvo às " + new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+        } catch (er) { this.sujo = true; this.status.textContent = "Erro ao salvar"; P.toast("Não foi possível salvar: " + er.message, true); }
+      })();
+      await this.salvando; this.salvando = null;
+    }
+
+    campo(obj, k, attrs) {
+      const tag = attrs?.tag || "input";
+      const el = h(tag, { ...attrs, tag: null, value: obj[k] ?? "", disabled: !this.podeTexto });
+      el.addEventListener("input", () => { obj[k] = attrs?.type === "number" ? +el.value : el.value; this.agendar(); attrs?.onchange?.(); });
+      return el;
+    }
+    /* resumo: texto ou função (recalculada a cada alteração) */
+    sec(n, titulo, resumo, corpo, aberta) {
+      const r = h("span", { class: "r" });
+      const f = typeof resumo === "function" ? resumo : () => resumo || "";
+      r.textContent = f();
+      (this.resumos ||= []).push(() => (r.textContent = f()));
+      return h("details", { class: "sec", open: aberta }, h("summary", {}, h("span", { class: "n" }, n), titulo, r), h("div", { class: "body" }, corpo));
+    }
+    atualizar() { (this.resumos || []).forEach((f) => f()); }
+    linhas(arr, cols, novo, grid) {
+      const wrap = h("div", { class: "lines" });
+      const draw = () => {
+        wrap.innerHTML = "";
+        arr.forEach((row, i) => wrap.append(h("div", { class: "line", style: "grid-template-columns:" + grid },
+          cols.map(([k, at]) => this.campo(row, k, at)),
+          this.podeTexto ? h("button", { class: "ghost", title: "Remover linha", "aria-label": "Remover linha", onclick: () => { arr.splice(i, 1); this.agendar(); draw(); } }, "✕") : h("span"))));
+        if (this.podeTexto) wrap.append(h("div", {}, h("button", { onclick: () => { arr.push(novo()); this.agendar(); draw(); } }, "+ Linha")));
+      };
+      draw();
+      return wrap;
+    }
+
+    secoes() {
+      const c = this.c, ed = this.podeTexto;
+      const abrir = ed && this.st === "aberta";
+      const out = [];
+      out.push(this.sec("I", "Recebimento do serviço", "", [
+        h("label", { class: "f" }, "Antecessor (Of de Dia que passou o serviço)", this.campo(c, "antecessor", { list: "dl-mil" })),
+        h("p", { class: "small muted" }, L.recebimento({ antecessor: "[antecessor]" }))], false));
+      out.push(this.sec("II", "Escala de serviço", () => c.escala.filter((e) => e.nome).length + " militares",
+        this.linhas(c.escala, [["funcao", { list: "dl-func", placeholder: "Função", "aria-label": "Função" }], ["nome", { list: "dl-mil", placeholder: "Posto, quadro e nome", "aria-label": "Militar" }]],
+          () => ({ funcao: "", nome: "" }), "minmax(0,1fr) minmax(0,1.3fr) auto"), abrir));
+      out.push(this.sec("III", "Rádios HT", "",
+        this.linhas(c.radios, [["rp", { placeholder: "RP", "aria-label": "RP", class: "mono" }], ["destino", { placeholder: "Destino", "aria-label": "Destino" }], ["situacao", { list: "dl-sit", placeholder: "Situação", "aria-label": "Situação" }]],
+          () => ({ rp: "", destino: "", situacao: "" }), "90px minmax(0,1fr) minmax(0,1fr) auto"), abrir));
+      out.push(this.sec("IV", "Refletor do heliponto", () => c.refletor, this.campo(c, "refletor", { tag: "textarea", rows: 2 })));
+      out.push(this.sec("V", "Combustível para equipamentos", () => c.combustivel, this.campo(c, "combustivel", { tag: "textarea", rows: 2 })));
+      out.push(this.sec("VI", "Armamento e munição", "",
+        this.linhas(c.armamento, [["qtd", { type: "number", min: 0, "aria-label": "Quantidade" }], ["desc", { placeholder: "Descrição", "aria-label": "Descrição" }]],
+          () => ({ qtd: 1, desc: "" }), "90px minmax(0,1fr) auto")));
+      out.push(this.secParticipacoes());
+      out.push(this.sec("VIII", "Registro de ocorrências", () => c.ocorrencias.length + " ocorrência(s)",
+        [this.linhas(c.ocorrencias, [["vtr", { list: "dl-vtr", placeholder: "VTR", "aria-label": "Viatura" }], ["endereco", { placeholder: "Endereço / natureza", "aria-label": "Endereço" }], ["ppe", { placeholder: "PPE", "aria-label": "PPE", class: "mono" }]],
+          () => ({ vtr: "", endereco: "", ppe: "" }), "100px minmax(0,1fr) 120px auto")], abrir));
+      out.push(this.secJuntada());
+      out.push(this.sec("X", "Passagem do serviço", "", [
+        h("label", { class: "f" }, "Sucessor (Of de Dia que recebe o serviço)", this.campo(c, "sucessor", { list: "dl-mil" })),
+        h("p", { class: "small muted" }, L.passagem({ sucessor: "[sucessor]" }))]));
+      out.push(h("div", { class: "row" }, this.status));
+      return out;
+    }
+
+    secParticipacoes() {
+      const c = this.c, lista = h("div", { class: "lines" });
+      const podeCiente = this.R.admin && ["fechada", "assinada", "visada"].includes(this.st);
+      const draw = () => {
+        lista.innerHTML = "";
+        if (!c.participacoes.length) lista.append(h("p", { class: "muted small" }, "Nenhuma participação. No PDF sai \"Sem alteração\"."));
+        c.participacoes.forEach((it, i) => {
+          const ci = this.p.cientes?.[it.id];
+          lista.append(h("div", { class: "item" },
+            h("div", { class: "row spread" }, h("b", {}, L.letra(i) + ")"),
+              h("div", { class: "row" },
+                ci ? h("span", { class: "chip ok" }, "ciente ✓") : null,
+                podeCiente ? h("button", { onclick: async () => {
+                  const cientes = { ...(this.p.cientes || {}) };
+                  if (ci) delete cientes[it.id]; else cientes[it.id] = { em: P.agora(), por: P.me.id };
+                  await P.db.update("partes", this.p.id, { cientes }); this.p.cientes = cientes; draw(); this.atualizar();
+                } }, ci ? "Desfazer ciente" : "Ciente") : null,
+                this.podeTexto ? [
+                  h("button", { class: "ghost", "aria-label": "Subir", onclick: () => { if (i) { c.participacoes.splice(i - 1, 0, c.participacoes.splice(i, 1)[0]); this.agendar(); draw(); } } }, "↑"),
+                  h("button", { class: "ghost", onclick: () => this.editarParticipacao(it, draw) }, "Editar"),
+                  h("button", { class: "ghost danger", onclick: async () => { if (confirm("Remover este item?")) { c.participacoes.splice(i, 1); this.agendar(); draw(); } } }, "Remover")] : null)),
+            h("div", { class: "txt" }, L.textoParticipacao(it))));
+        });
+        if (this.podeTexto) lista.append(h("div", { class: "row" },
+          [["substituicao", "+ Substituição"], ["abastecimento", "+ Abastecimento"], ["reforco", "+ Reforço da guarda"], ["livre", "+ Texto livre"]]
+            .map(([t, n]) => h("button", { onclick: () => this.editarParticipacao({ id: P.uid(), tipo: t, dados: t === "substituicao" ? { copia: true } : t === "abastecimento" ? { comb: "diesel comum" } : {} }, draw, true) }, n))));
+      };
+      draw();
+      return this.sec("VII", "Participação", () => c.participacoes.length + " item(ns)", [h("p", { class: "small muted" }, "Participo a V.Sª que:"), lista], true);
+    }
+
+    async editarParticipacao(it, draw, novo) {
+      const d = { ...it.dados };
+      const inp = (k, lbl, at) => { const e = h(at?.tag || "input", { ...at, tag: null, value: d[k] ?? "" }); e.oninput = () => { d[k] = e.value; prev.textContent = L.textoParticipacao({ tipo: it.tipo, dados: d }); }; return h("label", { class: "f" }, lbl, e); };
+      const prev = h("div", { class: "note small", style: "white-space:pre-wrap" });
+      let campos;
+      if (it.tipo === "substituicao") {
+        const ck = h("input", { type: "checkbox", checked: d.copia });
+        ck.onchange = () => { d.copia = ck.checked; prev.textContent = L.textoParticipacao({ tipo: it.tipo, dados: d }); };
+        campos = [inp("entrou", "Quem montou o serviço", { list: "dl-mil" }), inp("funcao", "Função", { list: "dl-func" }), inp("saiu", "Em substituição a", { list: "dl-mil" }),
+          h("label", { class: "ck" }, ck, "Cópia anexada à juntada de documentos")];
+      } else if (it.tipo === "abastecimento") {
+        campos = [h("div", { class: "gf" }, inp("vtr", "VTR", { list: "dl-vtr" }), inp("litros", "Litros", { inputmode: "decimal" }), inp("comb", "Combustível"),
+          inp("valor", "Valor (R$)", { inputmode: "decimal" }), inp("km", "Quilometragem", { inputmode: "numeric" }), inp("saldo", "Saldo disponível (R$)", { inputmode: "decimal" }))];
+      } else if (it.tipo === "reforco") {
+        campos = [inp("hora", "Horário (ex.: 18h00)"), inp("militares", "Militares (um por linha)", { tag: "textarea", rows: 4 })];
+      } else campos = [inp("texto", "Texto", { tag: "textarea", rows: 6 })];
+      prev.textContent = L.textoParticipacao({ tipo: it.tipo, dados: d });
+      const titulo = { substituicao: "Substituição", abastecimento: "Abastecimento", reforco: "Reforço da guarda", livre: "Participação" }[it.tipo];
+      const r = await P.dialogo(titulo, h("div", { class: "lines" }, campos, h("h3", {}, "Como fica no livro"), prev),
+        [["Cancelar"], ...(it.tipo !== "livre" ? [["Editar como texto livre", "livre"]] : []), ["Salvar", "ok", "primary"]]);
+      if (!r) return;
+      if (r === "livre") { const t = L.textoParticipacao({ tipo: it.tipo, dados: d }); it.tipo = "livre"; it.dados = { texto: t }; if (novo) this.c.participacoes.push(it); this.agendar(); draw(); return this.editarParticipacao(it, draw); }
+      it.dados = d;
+      if (novo) this.c.participacoes.push(it);
+      this.agendar(); draw();
+    }
+
+    secJuntada() {
+      const lista = h("div", { class: "lines" }), resumo = h("div", { class: "note small" });
+      const draw = () => {
+        lista.innerHTML = "";
+        const j = this.p.juntada || [];
+        const ls = L.linhasJuntada(j, CFG.tiposDoc);
+        resumo.innerHTML = ""; resumo.append(ls.length ? h("div", {}, h("b", {}, "No livro: "), ls.join(" ")) : "Nenhum documento anexado.");
+        j.forEach((it, i) => lista.append(h("div", { class: "item" },
+          h("div", { class: "row spread" }, h("div", {}, h("b", {}, `Anexo ${i + 1} – ${it.tipo}`), it.obs ? h("span", { class: "muted" }, " · " + it.obs) : null,
+            h("div", { class: "small muted" }, `${it.arquivos.length} arquivo(s) · enviado por ${it.porNome || ""}`)),
+            h("div", { class: "row" },
+              h("button", { class: "ghost", onclick: () => this.verAnexo(it) }, "Ver"),
+              this.podeJuntada && (this.podeTexto || it.por === P.me.id) ? h("button", { class: "ghost danger", onclick: () => this.removerAnexo(i, draw) }, "Remover") : null)),
+          h("div", { class: "thumbs" }, it.arquivos.map((f) => h("div", { class: "th" }, f.thumb ? h("img", { src: f.thumb, alt: "" }) : "PDF"))))));
+        if (this.podeJuntada) lista.append(h("div", {}, h("button", { class: "primary", onclick: () => this.anexar(draw) }, "+ Anexar documento")));
+      };
+      draw();
+      return this.sec("IX", "Juntada de documentos", () => (this.p.juntada || []).length + " anexo(s)", [resumo, lista], this.podeJuntada);
+    }
+
+    async anexar(draw) {
+      const tipo = h("select", {}, CFG.tiposDoc.map((t) => h("option", { value: t.s }, t.s)));
+      const obs = h("input", { placeholder: "Opcional (ex.: VTR AR 132)" });
+      const arq = h("input", { type: "file", accept: "image/*,application/pdf", multiple: true });
+      const r = await P.dialogo("Anexar documento", h("div", { class: "lines" },
+        h("label", { class: "f" }, "Tipo de documento", tipo), h("label", { class: "f" }, "Observação", obs),
+        h("label", { class: "f" }, "Fotos ou PDF (um documento pode ter várias páginas)", arq),
+        h("p", { class: "small muted" }, "No celular, dá para tirar a foto na hora. Fotografe o documento inteiro, de cima, com boa luz.")),
+        [["Cancelar"], ["Anexar", "ok", "primary"]]);
+      if (r !== "ok") return;
+      if (!arq.files.length) return P.toast("Escolha pelo menos um arquivo.", true);
+      P.toast("Enviando…");
+      try {
+        const arquivos = [];
+        for (const f of arq.files) {
+          if (f.type === "application/pdf") {
+            const bytes = await P.lerArquivo(f);
+            if (bytes.length > 6e6) throw new Error(`${f.name}: PDF maior que 6 MB.`);
+            arquivos.push({ blob: await P.db.putBlob(bytes, { parte: this.p.id, nome: f.name, mime: "application/pdf", tipo: "anexo" }), nome: f.name, mime: "application/pdf" });
+          } else {
+            const im = await P.comprimirImagem(f);
+            const th = await P.comprimirImagem(f, 160, 0.6);
+            const thumb = "data:image/jpeg;base64," + btoa(String.fromCharCode(...th.bytes));
+            arquivos.push({ blob: await P.db.putBlob(im.bytes, { parte: this.p.id, nome: f.name, mime: "image/jpeg", tipo: "anexo" }), nome: f.name, mime: "image/jpeg", thumb });
+          }
+        }
+        const atual = await P.db.get("partes", this.p.id);
+        const juntada = [...(atual.juntada || []), { id: P.uid(), tipo: tipo.value, obs: obs.value.trim(), arquivos, por: P.me.id, porNome: P.nomeMil(P.me), em: P.agora() }];
+        await P.db.update("partes", this.p.id, { juntada });
+        this.p.juntada = juntada; draw(); this.atualizar(); P.toast("Anexado.");
+      } catch (er) { console.error(er); P.toast("Erro ao anexar: " + er.message, true); }
+    }
+    async removerAnexo(i, draw) {
+      if (!confirm("Remover este anexo?")) return;
+      const atual = await P.db.get("partes", this.p.id);
+      const j = [...(atual.juntada || [])]; const alvo = this.p.juntada[i];
+      const k = j.findIndex((x) => x.id === alvo.id); if (k >= 0) j.splice(k, 1);
+      await P.db.update("partes", this.p.id, { juntada: j });
+      for (const f of alvo.arquivos) await P.db.delBlob(f.blob).catch(() => {});
+      this.p.juntada = j; draw(); this.atualizar();
+    }
+    async verAnexo(it) {
+      try {
+        for (const f of it.arquivos) {
+          const b = await P.db.getBlob(f.blob);
+          window.open(URL.createObjectURL(new Blob([b], { type: f.mime })), "_blank");
+        }
+      } catch (er) { P.toast(er.message, true); }
+    }
+
+    /* ---------- ações por etapa ---------- */
+    async mudar(status, extra, acao) {
+      await this.salvar();
+      const hist = [...(this.p.historico || []), { em: P.agora(), por: P.nomeMil(P.me), acao }];
+      const v = (this.p.versao || 0) + 1;
+      await P.db.update("partes", this.p.id, { status, versao: v, historico: hist, atualizadoEm: P.agora(), atualizadoPor: P.me.id, ...extra });
+      Object.assign(this.p, { status, versao: v, historico: hist }, extra);
+      this.render(); window.scrollTo(0, 0);
+    }
+    nomeArq(suf) { return `Parte_${P.pad(this.sv.numero || 0)}-${this.p.data.slice(0, 4)}_${this.p.data}_${suf}.pdf`; }
+    async baixar(k, suf) {
+      try { P.toast("Preparando o arquivo…"); P.baixar(await P.db.getBlob(this.p.pdf[k].blob), this.nomeArq(suf)); }
+      catch (er) { P.toast(er.message, true); }
+    }
+    async gerarPDF(previa) {
+      await this.salvar();
+      P.toast(previa ? "Gerando prévia…" : "Gerando o PDF…");
+      const anexos = [];
+      for (const it of this.p.juntada || []) {
+        const arquivos = [];
+        for (const f of it.arquivos) arquivos.push({ mime: f.mime, bytes: await P.db.getBlob(f.blob) });
+        anexos.push({ tipo: it.tipo, obs: it.obs, arquivos });
+      }
+      return L.gerar(this.p, this.sv, CFG, anexos, previa ? P.hoje() : P.hoje());
+    }
+    enviarArquivo(rotulo, aoEscolher) {
+      const inp = h("input", { type: "file", accept: "application/pdf", style: "display:none" });
+      inp.onchange = async () => { const f = inp.files[0]; if (f) await aoEscolher(await P.lerArquivo(f)); inp.value = ""; };
+      return [inp, h("button", { class: "primary", onclick: () => inp.click() }, rotulo)];
+    }
+    async conferir(baseKey, bytes) {
+      const base = await P.db.getBlob(this.p.pdf[baseKey].blob);
+      const r = L.conferirAssinatura(base, bytes);
+      if (!r.temAssinatura || !r.novaAssinatura) {
+        await P.dialogo("Arquivo sem assinatura nova", h("p", {}, "Este PDF não tem uma assinatura digital nova. Assine o arquivo no gov.br (assinador.iti.br) e envie o arquivo que o gov.br devolve."), [["Entendi", "ok", "primary"]]);
+        return null;
+      }
+      if (!r.mesmoDocumento) {
+        const ok = await P.dialogo("Conferência do arquivo", h("p", {}, "O arquivo assinado não parece ser exatamente o PDF gerado por esta parte. Confira se você assinou o arquivo certo. Enviar mesmo assim?"), [["Cancelar"], ["Enviar mesmo assim", "ok", "primary"]]);
+        if (ok !== "ok") return null;
+      }
+      return r;
+    }
+
+    acoes() {
+      const { R, st, p } = this;
+      const bar = h("div", { class: "sticky-actions row" });
+      const prev = h("button", { onclick: async () => { try { const { bytes } = await this.gerarPDF(true); window.open(URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })), "_blank"); } catch (er) { console.error(er); P.toast("Erro ao gerar: " + er.message, true); } } }, "Prévia do PDF");
+      const hist = h("details", { class: "small muted", style: "width:100%" }, h("summary", {}, "Histórico"), (p.historico || []).map((x) => h("div", {}, `${P.horaBR(x.em)} · ${x.por} · ${x.acao}`)));
+
+      if (st === "aberta") {
+        if (R.adjunto || R.ofDia || R.admin) bar.append(h("button", { class: "primary", onclick: async () => {
+          if (await P.dialogo("Enviar para revisão", h("p", {}, "O Oficial de Dia vai revisar e fechar a parte. Depois disso o Adjunto não edita mais (o Of de Dia pode devolver se precisar)."), [["Cancelar"], ["Enviar", "ok", "primary"]]) === "ok")
+            this.mudar("revisao", {}, "Enviada para revisão do Of de Dia");
+        } }, "Enviar para revisão do Of de Dia"));
+        bar.append(prev);
+      }
+      if (st === "revisao") {
+        if (R.ofDia || R.admin) {
+          bar.append(h("button", { class: "primary", onclick: () => this.fechar() }, "Fechar e gerar PDF"),
+            h("button", { onclick: () => this.mudar("aberta", {}, "Devolvida ao Adjunto") }, "Devolver ao Adjunto"));
+        }
+        bar.append(prev);
+      }
+      if (st === "fechada") {
+        if (R.ofDia || R.admin) {
+          bar.append(h("button", { onclick: () => this.baixar("original", "para_assinar") }, "1. Baixar PDF para assinar"),
+            h("a", { class: "btn", href: "https://assinador.iti.br/", target: "_blank", rel: "noopener" }, "2. Abrir assinador gov.br ↗"),
+            ...this.enviarArquivo("3. Enviar PDF assinado", async (bytes) => {
+              try {
+                const r = await this.conferir("original", bytes); if (!r) return;
+                P.toast("Enviando…");
+                const blob = await P.db.putBlob(bytes, { parte: p.id, nome: this.nomeArq("assinada"), mime: "application/pdf", tipo: "assinada" });
+                const h2 = await P.sha256(bytes);
+                await this.mudar("assinada", { "pdf.assinado": { blob, hash: h2, em: P.agora(), conferido: r.mesmoDocumento } }, "Assinada pelo Of de Dia (gov.br)");
+                this.p.pdf.assinado = { blob, hash: h2, em: P.agora(), conferido: r.mesmoDocumento };
+              } catch (er) { console.error(er); P.toast("Erro: " + er.message, true); }
+            }),
+            h("button", { class: "ghost", onclick: () => this.reabrir() }, "Reabrir para correção"));
+          bar.append(h("details", { class: "note small", style: "width:100%" }, h("summary", {}, "Como assinar no gov.br"),
+            h("ol", {}, h("li", {}, "Baixe o PDF (botão 1)."), h("li", {}, "Abra o assinador gov.br (botão 2) e entre com sua conta gov.br (nível prata ou ouro)."),
+              h("li", {}, "Escolha o arquivo baixado, posicione a assinatura no espaço acima do seu nome (no fim do texto) e assine."),
+              h("li", {}, "Baixe o arquivo assinado que o gov.br gera e envie aqui (botão 3)."))));
+        } else bar.append(h("span", { class: "muted" }, "Aguardando a assinatura do Oficial de Dia."));
+      }
+      if (st === "assinada") {
+        if (R.admin) {
+          const total = this.c.participacoes.length;
+          const sp = h("span", { class: "small" });
+          const f = () => (sp.textContent = `Ciente em ${this.c.participacoes.filter((x) => this.p.cientes?.[x.id]).length} de ${total} participações.`);
+          f(); this.resumos.push(f);
+          bar.append(sp,
+            h("button", { onclick: () => this.baixar("assinado", "assinada") }, "1. Baixar PDF assinado"),
+            h("a", { class: "btn", href: "https://assinador.iti.br/", target: "_blank", rel: "noopener" }, "2. Assinar visto no gov.br ↗"),
+            ...this.enviarArquivo("3. Enviar PDF com visto", async (bytes) => {
+              try {
+                const r = await this.conferir("assinado", bytes); if (!r) return;
+                P.toast("Enviando…");
+                const blob = await P.db.putBlob(bytes, { parte: p.id, nome: this.nomeArq("final"), mime: "application/pdf", tipo: "final" });
+                const h2 = await P.sha256(bytes);
+                await this.mudar("visada", { "pdf.final": { blob, hash: h2, em: P.agora(), conferido: r.mesmoDocumento } }, "Visto da administração (gov.br)");
+                this.p.pdf.final = { blob, hash: h2, em: P.agora(), conferido: r.mesmoDocumento };
+                await this.limpar(["original", "assinado"], true);
+                this.render();
+              } catch (er) { console.error(er); P.toast("Erro: " + er.message, true); }
+            }),
+            h("button", { class: "ghost", onclick: () => this.reabrir() }, "Devolver ao Of de Dia"));
+          bar.append(h("p", { class: "small muted", style: "width:100%" }, "No gov.br, posicione o seu visto no quadro VISTO do cabeçalho da primeira página."));
+        } else if (R.ofDia) bar.append(h("button", { onclick: () => this.baixar("assinado", "assinada") }, "Baixar PDF assinado"));
+      }
+      if (st === "visada") {
+        if (p.pdf?.final?.apagado) bar.append(h("span", { class: "muted" }, "O PDF final foi baixado e retirado do site para liberar espaço" + (p.pdf.final.apagadoEm ? " em " + P.horaBR(p.pdf.final.apagadoEm) : "") + "."));
+        else {
+          if (R.admin || R.ofDia) bar.append(h("button", { class: "primary", onclick: () => this.baixar("final", "final") }, "Baixar PDF final"));
+          if (R.admin) bar.append(h("button", { class: "ghost", onclick: async () => {
+            if (await P.dialogo("Retirar o PDF do site", h("p", {}, "Faça isso só depois de baixar e arquivar o PDF final. O texto da parte continua no site, mas o arquivo assinado e os anexos são apagados para liberar espaço."), [["Cancelar"], ["Apagar arquivos", "ok", "primary"]]) !== "ok") return;
+            await this.limpar(["final"], false);
+            await P.db.update("partes", p.id, { "pdf.final.apagado": true, "pdf.final.apagadoEm": P.agora() });
+            p.pdf.final.apagado = true; p.pdf.final.apagadoEm = P.agora(); this.render();
+          } }, "Já arquivei: liberar espaço"));
+        }
+      }
+      return h("div", {}, bar, hist);
+    }
+
+    async fechar() {
+      const c = this.c, falta = [];
+      if (!c.antecessor) falta.push("antecessor (I)");
+      if (!c.sucessor) falta.push("sucessor (X)");
+      if (!c.escala.some((e) => e.nome)) falta.push("escala de serviço (II)");
+      const ok = await P.dialogo("Fechar a parte", h("div", { class: "lines" },
+        falta.length ? h("div", { class: "note warn" }, "Ainda sem preencher: " + falta.join(", ") + ".") : null,
+        h("p", {}, "O PDF será gerado com a data de hoje (" + P.dataBR(P.hoje()) + ") e a parte fica travada. Depois você baixa o PDF, assina no gov.br e envia aqui o arquivo assinado.")),
+        [["Cancelar"], ["Fechar e gerar PDF", "ok", "primary"]]);
+      if (ok !== "ok") return;
+      try {
+        const { bytes, paginas } = await this.gerarPDF(false);
+        const blob = await P.db.putBlob(bytes, { parte: this.p.id, nome: this.nomeArq("para_assinar"), mime: "application/pdf", tipo: "original" });
+        const hash = await P.sha256(bytes);
+        const pdf = { original: { blob, hash, em: P.agora(), paginas } };
+        await this.mudar("fechada", { pdf, fechadaEm: P.agora() }, `Fechada pelo Of de Dia · PDF com ${paginas} página(s)`);
+        this.baixar("original", "para_assinar");
+      } catch (er) { console.error(er); P.toast("Erro ao gerar o PDF: " + er.message, true); }
+    }
+    async reabrir() {
+      const ok = await P.dialogo("Reabrir a parte", h("p", {}, "Os PDFs gerados e assinados desta parte serão descartados e ela volta para a revisão do Oficial de Dia. Depois será preciso fechar e assinar de novo."), [["Cancelar"], ["Reabrir", "ok", "primary"]]);
+      if (ok !== "ok") return;
+      await this.limpar(["original", "assinado"], false);
+      await this.mudar("revisao", { pdf: {}, cientes: this.p.cientes || {} }, "Reaberta para correção");
+    }
+    /* apaga PDFs intermediários; com anexos=true apaga também as fotos da juntada (já estão dentro do PDF final) */
+    async limpar(chaves, anexos) {
+      for (const k of chaves) if (this.p.pdf?.[k]?.blob) await P.db.delBlob(this.p.pdf[k].blob).catch(() => {});
+      if (anexos) for (const it of this.p.juntada || []) for (const f of it.arquivos) await P.db.delBlob(f.blob).catch(() => {});
+      if (anexos) { await P.db.update("partes", this.p.id, { anexosApagados: true }).catch(() => {}); this.p.anexosApagados = true; }
+      if (chaves.includes("final") && this.p.pdf?.final?.blob) {
+        for (const it of this.p.juntada || []) for (const f of it.arquivos) await P.db.delBlob(f.blob).catch(() => {});
+      }
+    }
+  }
+})();

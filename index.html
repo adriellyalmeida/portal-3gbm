@@ -1,0 +1,186 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Portal 3º GBM</title>
+<meta name="theme-color" content="#d4231b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="img/icone-192.png">
+<link rel="apple-touch-icon" href="img/icone-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Source+Sans+3:wght@400;600;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="assets/portal.css">
+</head><body>
+<script src="firebase-config.js"></script>
+<script src="assets/core.js"></script>
+<script>
+/* Página inicial do portal: "meu serviço", módulos e cadastro do efetivo (B1/administração). */
+const { h } = P;
+const PAPEL = { ofDia: "Oficial de Dia", adjunto: "Adjunto", auxiliar: "Auxiliar" };
+const STATUS = { aberta: "Em preenchimento", revisao: "Em revisão", fechada: "Aguardando assinatura", assinada: "Aguardando visto", visada: "Concluída" };
+
+async function inicio(main) {
+  window.onhashchange = () => rota(main);
+  rota(main);
+}
+function rota(root) {
+  const main = h("div", { style: "display:flex;flex-direction:column;gap:18px" });
+  root.replaceChildren(main);
+  if (location.hash === "#/usuarios" && P.isB1()) return telaUsuarios(main);
+  telaInicio(main);
+}
+
+async function telaInicio(main) {
+  main.append(h("h2", {}, "Olá, " + (P.me.guerra || "")));
+  const meu = h("section", { class: "panel" }, h("h3", {}, "Meu serviço"), h("p", { class: "muted small" }, "Carregando…"));
+  main.append(meu);
+  const tiles = h("div", { class: "tiles" },
+    h("a", { class: "tile", href: "livro-de-partes/" }, h("b", {}, "Livro de Partes"),
+      h("span", { class: "muted small" }, P.isAdmin() ? "Todas as partes, visto e arquivo em PDF." : "Partes em que você está de serviço.")),
+    h("div", { class: "tile off" }, h("b", {}, "Escalas"), h("span", { class: "muted small" }, "Em breve")),
+    h("div", { class: "tile off" }, h("b", {}, "Extras"), h("span", { class: "muted small" }, "Em breve")),
+    h("div", { class: "tile off" }, h("b", {}, "Notificações"), h("span", { class: "muted small" }, "Em breve")),
+    P.isB1() ? h("a", { class: "tile", href: "#/usuarios" }, h("b", {}, "Efetivo e acessos"), h("span", { class: "muted small" }, "Cadastrar militares e criar logins.")) : null);
+  main.append(tiles);
+
+  // serviços designados para mim: de 7 dias atrás em diante; mostra os que ainda pedem algo
+  const desde = P.isoAdd(P.hoje(), -7);
+  const svs = (await P.db.list("servico", [["membros", "array-contains", P.me.id]]).catch(() => []))
+    .filter((s) => s.data >= desde).sort((a, b) => (a.data > b.data ? 1 : -1));
+  const itens = [];
+  for (const sv of svs) {
+    const p = await P.db.get("partes", sv.id).catch(() => null);
+    if (p?.status === "visada") continue;
+    itens.push([sv, p]);
+  }
+  meu.lastChild.remove();
+  if (!itens.length) meu.append(h("p", { class: "muted" }, "Nenhum serviço pendente com você."));
+  for (const [sv, p] of itens) {
+    const papeis = Object.keys(PAPEL).filter((k) => sv[k]?.uid === P.me.id).map((k) => PAPEL[k]).join(", ");
+    const st = p ? STATUS[p.status] : sv.data > P.hoje() ? "Futura" : "Não iniciada";
+    meu.append(h("a", { class: "item", href: "livro-de-partes/#/parte/" + sv.id, style: "color:inherit;text-decoration:none" },
+      h("div", { class: "row spread" }, h("b", {}, P.dataBR(sv.data) + " · " + P.diaSemana(sv.data) + (sv.data === P.hoje() ? " (hoje)" : "")),
+        h("span", { class: "chip" + (!p || p.status === "aberta" ? " warn" : " info") }, st)),
+      h("span", { class: "muted small" }, "Você é " + papeis + (sv.numero ? " · Parte nº " + P.pad(sv.numero) : ""))));
+  }
+}
+
+/* ---------- efetivo e acessos ---------- */
+async function telaUsuarios(main) {
+  main.append(h("div", { class: "row spread" }, h("h2", {}, "Efetivo e acessos"), h("a", { class: "btn", href: "#" }, "Voltar")));
+  const lista = h("section", { class: "panel" }, h("p", { class: "muted" }, "Carregando…"));
+  main.append(formUsuario(null, () => render()), formImportar(() => render()), lista);
+  async function render() {
+    const us = (await P.db.list("usuarios")).sort(P.ordemMil);
+    lista.innerHTML = "";
+    const busca = h("input", { type: "search", placeholder: "Buscar por nome, posto ou e-mail" });
+    const tb = h("tbody");
+    const desenha = () => {
+      tb.innerHTML = "";
+      const q = busca.value.toLowerCase();
+      for (const u of us.filter((u) => !q || JSON.stringify([u.posto, u.guerra, u.nome, u.email]).toLowerCase().includes(q)))
+        tb.append(h("tr", {},
+          h("td", {}, h("b", {}, P.nomeMil(u)), h("div", { class: "small muted" }, u.nome || "")),
+          h("td", { class: "small" }, u.email),
+          h("td", {}, u.admin ? h("span", { class: "chip red" }, "Adm") : null, " ", u.b1 ? h("span", { class: "chip info" }, "B1") : null, " ",
+            u.ativo === false ? h("span", { class: "chip" }, "Inativo") : u.trocarSenha ? h("span", { class: "chip warn" }, "1º acesso") : h("span", { class: "chip ok" }, "Ativo")),
+          h("td", {}, h("button", { class: "ghost", onclick: () => editar(u) }, "Editar"))));
+    };
+    busca.oninput = desenha;
+    lista.append(h("div", { class: "row spread" }, h("h3", {}, us.length + " cadastrados"), h("div", { class: "grow", style: "max-width:340px" }, busca)),
+      h("div", { class: "scroll" }, h("table", { class: "t" }, h("thead", {}, h("tr", {}, h("th", {}, "Militar"), h("th", {}, "E-mail"), h("th", {}, "Situação"), h("th", {}))), tb)));
+    desenha();
+  }
+  async function editar(u) {
+    const f = campos(u);
+    const r = await P.dialogo("Editar " + P.nomeMil(u), h("div", { class: "gf" }, f.el,
+      h("label", { class: "ck" }, f.ativo, "Ativo no portal")),
+      [["Cancelar"], ...(P.DEMO ? [] : [["Enviar e-mail de nova senha", "reset"]]), ["Salvar", "ok", "primary"]]);
+    if (r === "reset") { await P.db.resetSenha(u.email); return P.toast("E-mail de redefinição enviado para " + u.email); }
+    if (r !== "ok") return;
+    const d = f.dados();
+    if (!d.guerra || !d.posto) return P.toast("Posto e nome de guerra são obrigatórios.", true);
+    const patch = { posto: d.posto, quadro: d.quadro, guerra: d.guerra, nome: d.nome, b1: d.b1, ativo: f.ativo.checked };
+    if (P.isAdmin()) patch.admin = d.admin;
+    await P.db.update("usuarios", u.id, patch);
+    P.toast("Salvo."); P.usuarios(true); render();
+  }
+  render();
+}
+function campos(u) {
+  u = u || {};
+  const posto = h("select", {}, h("option", { value: "" }, "—"), P.POSTOS.map((p) => h("option", { value: p }, p)));
+  posto.value = u.posto || "";
+  const quadro = h("input", { value: u.quadro || "", placeholder: "QOBM, BM, BM RR…" });
+  posto.onchange = () => { if (!quadro.value) quadro.value = P.ehOficial({ posto: posto.value }) ? "QOBM" : "BM"; };
+  const guerra = h("input", { value: u.guerra || "" }), nome = h("input", { value: u.nome || "" });
+  const b1 = h("input", { type: "checkbox", checked: u.b1 }), admin = h("input", { type: "checkbox", checked: u.admin, disabled: !P.isAdmin() });
+  const ativo = h("input", { type: "checkbox", checked: u.ativo !== false });
+  return {
+    ativo,
+    el: [h("label", { class: "f" }, "Posto/graduação", posto), h("label", { class: "f" }, "Quadro", quadro),
+      h("label", { class: "f" }, "Nome de guerra", guerra), h("label", { class: "f" }, "Nome completo", nome),
+      h("label", { class: "ck" }, b1, "B1 (cadastra efetivo e designa o serviço)"),
+      h("label", { class: "ck" }, admin, "Administração (vê todo o livro e dá o visto)")],
+    dados: () => ({ posto: posto.value, quadro: quadro.value.trim(), guerra: guerra.value.trim(), nome: nome.value.trim(), b1: b1.checked, admin: admin.checked }),
+  };
+}
+function formUsuario(_, pronto) {
+  const f = campos(null);
+  const email = h("input", { type: "email", placeholder: "email@exemplo.com" });
+  const senha = h("input", { value: "3gbm" + Math.floor(1000 + Math.random() * 9000) });
+  return h("details", { class: "sec" }, h("summary", {}, "+ Novo militar"),
+    h("form", { class: "body", onsubmit: async (ev) => {
+      ev.preventDefault();
+      const d = f.dados();
+      if (!d.posto || !d.guerra || !email.value) return P.toast("Preencha posto, nome de guerra e e-mail.", true);
+      if (senha.value.length < 6) return P.toast("Senha provisória com pelo menos 6 caracteres.", true);
+      try {
+        await criar({ ...d, email: email.value }, senha.value);
+        P.toast("Acesso criado. Envie ao militar o e-mail e a senha provisória: " + senha.value);
+        ev.target.reset(); pronto();
+      } catch (er) { P.toast(msgErro(er), true); }
+    } },
+      h("div", { class: "gf" }, f.el, h("label", { class: "f" }, "E-mail (login)", email), h("label", { class: "f" }, "Senha provisória", senha)),
+      h("p", { class: "small muted" }, "No primeiro acesso o militar confere os dados e troca a senha."),
+      h("div", {}, h("button", { class: "primary" }, "Criar acesso"))));
+}
+async function criar(d, senha) {
+  const email = d.email.trim().toLowerCase();
+  const ja = await P.db.list("usuarios", [["email", "==", email]]);
+  if (ja.length) throw new Error("Já existe usuário com o e-mail " + email);
+  const uid = await P.db.criarConta(email, senha);
+  await P.db.set("usuarios", uid, { email, posto: d.posto, quadro: d.quadro || "", guerra: d.guerra, nome: d.nome || "",
+    b1: !!d.b1, admin: P.isAdmin() && !!d.admin, ativo: true, trocarSenha: true, criadoEm: P.agora(), criadoPor: P.me.id });
+}
+function msgErro(er) {
+  const c = er.code || "";
+  if (c.includes("email-already-in-use")) return "Este e-mail já tem login no Firebase.";
+  if (c.includes("invalid-email")) return "E-mail inválido.";
+  if (c.includes("permission")) return "Sem permissão para esta ação.";
+  return er.message || String(er);
+}
+function formImportar(pronto) {
+  const ta = h("textarea", { rows: 6, placeholder: "SD;BM;Fulano;Fulano de Tal da Silva;fulano@email.com\n2º SGT;BM;Beltrano;Beltrano Souza;beltrano@email.com" });
+  const senha = h("input", { value: "3gbm" + Math.floor(1000 + Math.random() * 9000) });
+  const log = h("div", { class: "small", style: "white-space:pre-wrap" });
+  return h("details", { class: "sec" }, h("summary", {}, "+ Importar vários (copiar da planilha)"),
+    h("div", { class: "body" },
+      h("p", { class: "small muted" }, "Uma linha por militar, colunas separadas por ponto e vírgula ou tabulação (dá para copiar direto do Excel): posto ; quadro ; nome de guerra ; nome completo ; e-mail. Todos recebem a mesma senha provisória e trocam no primeiro acesso."),
+      ta, h("label", { class: "f", style: "max-width:260px" }, "Senha provisória comum", senha),
+      h("div", {}, h("button", { class: "primary", onclick: async (ev) => {
+        const linhas = ta.value.split(/\n/).map((l) => l.split(/;|\t/).map((x) => x.trim())).filter((c) => c.length >= 5 && c[4]);
+        if (!linhas.length) return P.toast("Nenhuma linha válida (são 5 colunas).", true);
+        if (senha.value.length < 6) return P.toast("Senha provisória com pelo menos 6 caracteres.", true);
+        ev.target.disabled = true; log.textContent = "";
+        let ok = 0;
+        for (const [posto, quadro, guerra, nome, email] of linhas) {
+          const pu = posto.toUpperCase().replace(/^(\d)[°O]?\s*/, "$1º ");
+          try { await criar({ posto: pu, quadro, guerra, nome, email }, senha.value); ok++; log.textContent += "✓ " + pu + " " + guerra + "\n"; }
+          catch (er) { log.textContent += "✗ " + guerra + ": " + msgErro(er) + "\n"; }
+        }
+        log.textContent += `\n${ok} de ${linhas.length} criados. Senha provisória: ${senha.value}`;
+        ev.target.disabled = false; P.usuarios(true); pronto();
+      } }, "Importar")), log));
+}
+
+P.boot({ modulo: "inicio", titulo: "Portal 3º GBM", inicio });
+</script>
+</body></html>

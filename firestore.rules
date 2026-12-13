@@ -1,0 +1,82 @@
+rules_version = '2';
+// Regras de segurança do Portal 3º GBM. Cole no console do Firebase do PORTAL:
+// Firestore Database > Regras > Publicar. Na regra de /usuarios, troque o marcador de e-mail pelo e-mail do login da administração.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signed() { return request.auth != null; }
+    function uref() { return /databases/$(db)/documents/usuarios/$(request.auth.uid); }
+    function hasUser() { return signed() && exists(uref()); }
+    function me() { return get(uref()).data; }
+    function ativo() { return hasUser() && me().get('ativo', true) == true && me().get('trocarSenha', false) == false; }
+    function admin() { return ativo() && me().get('admin', false) == true; }
+    function b1() { return ativo() && (me().get('b1', false) == true || me().get('admin', false) == true); }
+    function muda() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function svRef(d) { return /databases/$(db)/documents/servico/$(d); }
+    function membro(d) { return ativo() && exists(svRef(d)) && request.auth.uid in get(svRef(d)).data.get('membros', []); }
+    function papel(d, k) { return get(svRef(d)).data.get(k, null) != null && get(svRef(d)).data.get(k, null).uid == request.auth.uid; }
+    function parteAberta(d) { return get(/databases/$(db)/documents/partes/$(d)).data.status in ['aberta', 'revisao']; }
+
+    // efetivo: todos os ativos leem (para escolher nomes); B1 cadastra; ninguém se promove a administração
+    match /usuarios/{uid} {
+      allow read: if (signed() && request.auth.uid == uid) || ativo();
+      allow create: if admin()
+        || (b1() && request.resource.data.get('admin', false) == false)
+        || (signed() && request.auth.uid == uid && request.auth.token.email == 'EMAIL_DO_ADMIN' && request.resource.data.admin == true);
+      allow update: if admin()
+        || (b1() && resource.data.get('admin', false) == false && !muda().hasAny(['admin']))
+        || (signed() && request.auth.uid == uid && muda().hasOnly(['trocarSenha', 'confirmadoEm']) && request.resource.data.trocarSenha == false);
+      allow delete: if admin();
+    }
+
+    // config/livro (listas do livro) e config/numeracao (nº da parte)
+    match /config/{id} {
+      allow read: if ativo();
+      allow write: if admin() || (id == 'numeracao' && b1());
+    }
+
+    // designação do serviço do dia (Of de Dia, Adjunto, Auxiliar): a B1 lança, todos veem
+    match /servico/{d} {
+      allow read: if ativo();
+      allow write: if b1();
+    }
+
+    // conteúdo da parte: só a administração e quem está designado no dia
+    match /partes/{d} {
+      allow read: if admin() || membro(d);
+      allow create: if request.resource.data.status == 'aberta'
+        && (admin() || (membro(d) && (papel(d, 'adjunto') || papel(d, 'ofDia'))));
+      allow update: if admin() || (membro(d) && (
+          // Adjunto: redige e envia para revisão enquanto a parte está aberta
+          (papel(d, 'adjunto') && resource.data.status == 'aberta'
+            && request.resource.data.status in ['aberta', 'revisao']
+            && muda().hasOnly(['conteudo', 'juntada', 'versao', 'atualizadoEm', 'atualizadoPor', 'status', 'historico']))
+          // Auxiliar: só anexa documentos (juntada)
+          || (papel(d, 'auxiliar') && resource.data.status in ['aberta', 'revisao'] && muda().hasOnly(['juntada']))
+          // Oficial de Dia: edita até fechar
+          || (papel(d, 'ofDia') && resource.data.status in ['aberta', 'revisao']
+            && request.resource.data.status in ['aberta', 'revisao', 'fechada'] && !muda().hasAny(['cientes']))
+          // Oficial de Dia: depois de fechada, só envia o PDF assinado ou reabre
+          || (papel(d, 'ofDia') && resource.data.status == 'fechada'
+            && request.resource.data.status in ['assinada', 'revisao']
+            && muda().hasOnly(['status', 'pdf', 'versao', 'historico', 'atualizadoEm', 'atualizadoPor']))
+        ));
+      allow delete: if admin();
+    }
+
+    // arquivos (anexos e PDFs), guardados em pedaços na subcoleção c
+    match /arquivos/{id} {
+      allow read: if admin() || membro(resource.data.parte);
+      allow create: if ativo() && request.resource.data.uid == request.auth.uid
+        && (admin() || membro(request.resource.data.parte));
+      allow delete: if admin() || (signed() && resource.data.uid == request.auth.uid)
+        || (membro(resource.data.parte) && parteAberta(resource.data.parte));
+      match /c/{n} {
+        function meta() { return get(/databases/$(db)/documents/arquivos/$(id)).data; }
+        allow read: if admin() || membro(meta().parte);
+        allow create: if signed() && meta().uid == request.auth.uid;
+        allow delete: if admin() || (signed() && meta().uid == request.auth.uid)
+          || (membro(meta().parte) && parteAberta(meta().parte));
+      }
+    }
+  }
+}

@@ -1,0 +1,389 @@
+/* Núcleo do Portal 3º GBM: banco (Firebase ou modo demonstração), login, cabeçalho e utilitários.
+   Cada módulo (livro-de-partes, escalas…) é uma página que carrega este arquivo e chama P.boot(). */
+(function () {
+  const P = (window.P = {});
+  const ROOT = document.currentScript.src.replace(/assets\/core\.js.*$/, "");
+  P.ROOT = ROOT;
+  P.DEMO = typeof FIREBASE_CONFIG === "undefined" || !FIREBASE_CONFIG.apiKey;
+  const FBV = "10.12.2";
+
+  /* ---------- utilitários ---------- */
+  P.h = function (tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      else if (k === "html") el.innerHTML = v;
+      else if (k === "value") el.value = v;
+      else if (k === "checked") el.checked = !!v;
+      else el.setAttribute(k, v === true ? "" : v);
+    }
+    for (const c of kids.flat(9)) if (c != null && c !== false) el.append(c.nodeType ? c : String(c));
+    return el;
+  };
+  P.$ = (s, r) => (r || document).querySelector(s);
+  let tt;
+  P.toast = function (msg, err) {
+    document.querySelectorAll(".toast").forEach((t) => t.remove());
+    const t = P.h("div", { class: "toast" + (err ? " err" : ""), role: "status" }, msg);
+    document.body.append(t);
+    clearTimeout(tt);
+    tt = setTimeout(() => t.remove(), err ? 6000 : 3000);
+  };
+  P.load = (src) =>
+    new Promise((res, rej) => {
+      if (document.querySelector(`script[data-src="${src}"]`)) return res();
+      const s = document.createElement("script");
+      s.src = src; s.dataset.src = src;
+      s.onload = res; s.onerror = () => rej(new Error("Falha ao carregar " + src));
+      document.head.append(s);
+    });
+  const pad = (n) => String(n).padStart(2, "0");
+  P.pad = pad;
+  P.hoje = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  P.isoAdd = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  P.MESES = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+  P.SEMANA = ["domingo","segunda-feira","terça-feira","quarta-feira","quinta-feira","sexta-feira","sábado"];
+  P.dataBR = (iso) => iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4) : "";
+  P.dataExt = (iso) => { const d = new Date(iso + "T12:00:00"); return `${d.getDate()} de ${P.MESES[d.getMonth()]} de ${d.getFullYear()}`; };
+  P.diaSemana = (iso) => P.SEMANA[new Date(iso + "T12:00:00").getDay()];
+  P.agora = () => new Date().toISOString();
+  P.horaBR = (ts) => { if (!ts) return ""; const d = new Date(ts); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const UN = ["zero","um","dois","três","quatro","cinco","seis","sete","oito","nove","dez","onze","doze","treze","quatorze","quinze","dezesseis","dezessete","dezoito","dezenove"];
+  const DZ = ["","","vinte","trinta","quarenta","cinquenta","sessenta","setenta","oitenta","noventa"];
+  const CT = ["","cento","duzentos","trezentos","quatrocentos","quinhentos","seiscentos","setecentos","oitocentos","novecentos"];
+  /* número por extenso (0–999), feminino opcional: 2 → "duas" */
+  P.extenso = function (n, fem) {
+    n = Math.round(+n || 0);
+    let s;
+    if (n < 20) s = UN[n];
+    else if (n < 100) s = DZ[Math.floor(n / 10)] + (n % 10 ? " e " + UN[n % 10] : "");
+    else if (n === 100) s = "cem";
+    else if (n < 1000) s = CT[Math.floor(n / 100)] + (n % 100 ? " e " + P.extenso(n % 100) : "");
+    else s = String(n);
+    if (fem) s = s.replace(/\bum\b/g, "uma").replace(/\bdois\b/g, "duas").replace(/entos\b/g, "entas");
+    return s;
+  };
+  /* "02 (duas)" */
+  P.qtdExt = (n, fem) => `${pad(n)} (${P.extenso(n, fem)})`;
+
+  P.POSTOS = ["CEL","TEN CEL","MAJ","CAP","1º TEN","2º TEN","ASP OF","SUB TEN","1º SGT","2º SGT","3º SGT","CB","SD"];
+  P.nomeMil = (u) => (u ? [u.posto, u.quadro, u.guerra].filter(Boolean).join(" ") : "");
+  P.ordemMil = (a, b) => {
+    const ia = P.POSTOS.indexOf(a.posto), ib = P.POSTOS.indexOf(b.posto);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || String(a.guerra).localeCompare(String(b.guerra), "pt");
+  };
+  P.ehOficial = (u) => u && P.POSTOS.indexOf(u.posto) >= 0 && P.POSTOS.indexOf(u.posto) <= P.POSTOS.indexOf("ASP OF");
+  P.uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+  P.sha256 = async (bytes) => {
+    const b = await crypto.subtle.digest("SHA-256", bytes);
+    return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+  };
+  P.baixar = (bytes, nome, tipo) => {
+    const url = URL.createObjectURL(new Blob([bytes], { type: tipo || "application/pdf" }));
+    const a = P.h("a", { href: url, download: nome });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  };
+  P.lerArquivo = (file) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(new Uint8Array(fr.result)); fr.onerror = rej; fr.readAsArrayBuffer(file); });
+  /* foto → JPEG reduzido (documentos continuam legíveis, ocupa pouco espaço) */
+  P.comprimirImagem = (file, max = 1600, q = 0.72) =>
+    new Promise((res, rej) => {
+      const url = URL.createObjectURL(file), im = new Image();
+      im.onload = () => {
+        const k = Math.min(1, max / Math.max(im.width, im.height));
+        const c = document.createElement("canvas");
+        c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+        const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(im, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob((b) => b.arrayBuffer().then((ab) => res({ bytes: new Uint8Array(ab), w: c.width, h: c.height })), "image/jpeg", q);
+      };
+      im.onerror = () => { URL.revokeObjectURL(url); rej(new Error("Imagem inválida")); };
+      im.src = url;
+    });
+  const b64enc = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+  const b64dec = (s) => { const bin = atob(s), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return u8; };
+
+  /* ---------- banco: interface comum ---------- */
+  // get(col,id) · set(col,id,data,merge) · update(col,id,patch) · add(col,data) · del(col,id) · list(col,[[campo,op,valor]],ordem,limite)
+  // putBlob(bytes,meta) · getBlob(id) · delBlob(id) · proximoNumero(ano)
+  // login · logout · trocarSenha · criarConta · resetSenha
+  const CHUNK = 700000; // caracteres base64 por pedaço (documento do Firestore tem limite de 1 MiB)
+
+  function setPath(obj, path, val) {
+    const ks = path.split("."); let o = obj;
+    for (let i = 0; i < ks.length - 1; i++) { if (typeof o[ks[i]] !== "object" || o[ks[i]] === null) o[ks[i]] = {}; o = o[ks[i]]; }
+    if (val === P.DEL) delete o[ks.at(-1)]; else o[ks.at(-1)] = val;
+  }
+  const getPath = (obj, path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
+  P.DEL = { __del: 1 };
+
+  /* --- Firebase --- */
+  async function fbInit() {
+    for (const m of ["app", "auth", "firestore"]) await P.load(`https://www.gstatic.com/firebasejs/${FBV}/firebase-${m}-compat.js`);
+    firebase.initializeApp(FIREBASE_CONFIG);
+    const fdb = firebase.firestore(), fa = firebase.auth();
+    const conv = (v) => (v === P.DEL ? firebase.firestore.FieldValue.delete() : v);
+    const S = {
+      async get(c, id) { const s = await fdb.collection(c).doc(id).get(); return s.exists ? { id: s.id, ...s.data() } : null; },
+      set: (c, id, d, merge) => fdb.collection(c).doc(id).set(d, { merge: !!merge }),
+      update(c, id, patch) { const o = {}; for (const k in patch) o[k] = conv(patch[k]); return fdb.collection(c).doc(id).update(o); },
+      async add(c, d) { const r = await fdb.collection(c).add(d); return r.id; },
+      del: (c, id) => fdb.collection(c).doc(id).delete(),
+      async list(c, where = [], ordem, limite) {
+        let q = fdb.collection(c);
+        for (const [f, op, v] of where) q = q.where(f, op, v);
+        if (ordem) q = q.orderBy(ordem[0], ordem[1] || "asc");
+        if (limite) q = q.limit(limite);
+        const s = await q.get(); return s.docs.map((d) => ({ id: d.id, ...d.data() }));
+      },
+      async putBlob(bytes, meta) {
+        const s = b64enc(bytes), n = Math.ceil(s.length / CHUNK) || 1;
+        const ref = fdb.collection("arquivos").doc();
+        await ref.set({ ...meta, n, tam: bytes.length, uid: fa.currentUser.uid, criadoEm: P.agora() });
+        for (let i = 0; i < n; i++) await ref.collection("c").doc(String(i)).set({ d: s.slice(i * CHUNK, (i + 1) * CHUNK) });
+        return ref.id;
+      },
+      async getBlob(id) {
+        const ref = fdb.collection("arquivos").doc(id), m = await ref.get();
+        if (!m.exists) throw new Error("Arquivo não encontrado (pode ter sido apagado para liberar espaço).");
+        const parts = await Promise.all([...Array(m.data().n).keys()].map((i) => ref.collection("c").doc(String(i)).get()));
+        return b64dec(parts.map((p) => p.data().d).join(""));
+      },
+      async delBlob(id) {
+        const ref = fdb.collection("arquivos").doc(id), m = await ref.get();
+        if (!m.exists) return;
+        for (let i = 0; i < m.data().n; i++) await ref.collection("c").doc(String(i)).delete();
+        await ref.delete();
+      },
+      async proximoNumero(ano) {
+        const ref = fdb.collection("config").doc("numeracao");
+        return fdb.runTransaction(async (t) => {
+          const s = await t.get(ref), d = s.exists ? s.data() : {};
+          const n = d.ano === ano ? d.proximo || 1 : 1;
+          t.set(ref, { ano, proximo: n + 1 }, { merge: true });
+          return n;
+        });
+      },
+      login: (e, s) => fa.signInWithEmailAndPassword(e, s),
+      logout: () => fa.signOut(),
+      onAuth: (cb) => fa.onAuthStateChanged((u) => cb(u ? { uid: u.uid, email: u.email } : null)),
+      trocarSenha: (nova) => fa.currentUser.updatePassword(nova),
+      resetSenha: (e) => fa.sendPasswordResetEmail(e),
+      async criarConta(email, senha) {
+        const sec = firebase.apps.find((a) => a.name === "sec") || firebase.initializeApp(FIREBASE_CONFIG, "sec");
+        const cr = await sec.auth().createUserWithEmailAndPassword(email, senha);
+        const uid = cr.user.uid; await sec.auth().signOut(); return uid;
+      },
+    };
+    return S;
+  }
+
+  /* --- Demonstração: tudo fica neste navegador (IndexedDB), nada vai para a internet --- */
+  async function demoInit() {
+    const idb = await new Promise((res, rej) => {
+      const r = indexedDB.open("portal3gbm-demo", 1);
+      r.onupgradeneeded = () => { r.result.createObjectStore("docs"); r.result.createObjectStore("blobs"); };
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    const op = (store, mode, fn) => new Promise((res, rej) => {
+      const tx = idb.transaction(store, mode), st = tx.objectStore(store); let out;
+      const r = fn(st); if (r) r.onsuccess = () => (out = r.result);
+      tx.oncomplete = () => res(out); tx.onerror = () => rej(tx.error);
+    });
+    const all = (store) => new Promise((res, rej) => {
+      const out = []; const tx = idb.transaction(store), c = tx.objectStore(store).openCursor();
+      c.onsuccess = () => { const cur = c.result; if (cur) { out.push([cur.key, cur.value]); cur.continue(); } };
+      tx.oncomplete = () => res(out); tx.onerror = () => rej(tx.error);
+    });
+    const clone = (o) => (o == null ? o : JSON.parse(JSON.stringify(o)));
+    const cmp = { "==": (a, b) => a === b, "!=": (a, b) => a !== b, ">=": (a, b) => a >= b, "<=": (a, b) => a <= b, ">": (a, b) => a > b, "<": (a, b) => a < b,
+      "array-contains": (a, b) => Array.isArray(a) && a.includes(b), in: (a, b) => b.includes(a) };
+    const listeners = []; let cur = JSON.parse(localStorage.getItem("demoAuth") || "null");
+    const S = {
+      async get(c, id) { const d = await op("docs", "readonly", (s) => s.get(c + "/" + id)); return d ? { id, ...clone(d) } : null; },
+      async set(c, id, d, merge) {
+        const old = merge ? (await op("docs", "readonly", (s) => s.get(c + "/" + id))) || {} : {};
+        const nd = merge ? deepMerge(old, clone(d)) : clone(d);
+        await op("docs", "readwrite", (s) => s.put(nd, c + "/" + id));
+      },
+      async update(c, id, patch) {
+        const old = await op("docs", "readonly", (s) => s.get(c + "/" + id));
+        if (!old) throw new Error("Documento não existe");
+        for (const k in patch) setPath(old, k, patch[k] === P.DEL ? P.DEL : clone(patch[k]));
+        await op("docs", "readwrite", (s) => s.put(old, c + "/" + id));
+      },
+      async add(c, d) { const id = P.uid(); await S.set(c, id, d); return id; },
+      del: (c, id) => op("docs", "readwrite", (s) => s.delete(c + "/" + id)),
+      async list(c, where = [], ordem, limite) {
+        let out = (await all("docs")).filter(([k]) => k.startsWith(c + "/") && k.indexOf("/", c.length + 1) < 0)
+          .map(([k, v]) => ({ id: k.slice(c.length + 1), ...v }));
+        for (const [f, o, v] of where) out = out.filter((d) => cmp[o](getPath(d, f), v));
+        if (ordem) out.sort((a, b) => (getPath(a, ordem[0]) > getPath(b, ordem[0]) ? 1 : -1) * (ordem[1] === "desc" ? -1 : 1));
+        return limite ? out.slice(0, limite) : out;
+      },
+      async putBlob(bytes, meta) { const id = P.uid(); await op("blobs", "readwrite", (s) => s.put(bytes, id)); await S.set("arquivos", id, { ...meta, tam: bytes.length, uid: cur?.uid, criadoEm: P.agora() }); return id; },
+      async getBlob(id) { const b = await op("blobs", "readonly", (s) => s.get(id)); if (!b) throw new Error("Arquivo não encontrado (pode ter sido apagado para liberar espaço)."); return b; },
+      async delBlob(id) { await op("blobs", "readwrite", (s) => s.delete(id)); await S.del("arquivos", id); },
+      async proximoNumero(ano) { const d = (await S.get("config", "numeracao")) || {}; const n = d.ano === ano ? d.proximo || 1 : 1; await S.set("config", "numeracao", { ano, proximo: n + 1 }, true); return n; },
+      async login(email) {
+        const us = await S.list("usuarios", [["email", "==", String(email).trim().toLowerCase()]]);
+        if (!us.length) throw { code: "auth/invalid-credential" };
+        cur = { uid: us[0].id, email: us[0].email }; localStorage.setItem("demoAuth", JSON.stringify(cur)); listeners.forEach((f) => f(cur));
+      },
+      async logout() { cur = null; localStorage.removeItem("demoAuth"); listeners.forEach((f) => f(null)); },
+      onAuth(cb) { listeners.push(cb); setTimeout(() => cb(cur), 0); },
+      async trocarSenha() {},
+      async resetSenha() {},
+      async criarConta() { return P.uid(); },
+    };
+    function deepMerge(a, b) { for (const k in b) { if (b[k] && typeof b[k] === "object" && !Array.isArray(b[k]) && a[k] && typeof a[k] === "object") deepMerge(a[k], b[k]); else a[k] = b[k]; } return a; }
+    if (!(await S.get("usuarios", "demo-adm"))) await demoSeed(S);
+    S.resetDemo = async () => { await op("docs", "readwrite", (s) => s.clear()); await op("blobs", "readwrite", (s) => s.clear()); localStorage.removeItem("demoAuth"); location.reload(); };
+    return S;
+  }
+  async function demoSeed(S) {
+    const us = [
+      ["demo-adm", "adm@demo", "1º TEN", "QOBM", "Administração", { admin: true }],
+      ["demo-b1", "b1@demo", "2º SGT", "BM", "Seção B1", { b1: true }],
+      ["demo-of1", "oficial1@demo", "1º TEN", "QOBM", "Oficial Um", {}],
+      ["demo-of2", "oficial2@demo", "2º TEN", "QOBM", "Oficial Dois", {}],
+      ["demo-adj", "adjunto@demo", "1º SGT", "BM", "Adjunto", {}],
+      ["demo-aux", "auxiliar@demo", "SD", "BM", "Auxiliar", {}],
+      ["demo-sd1", "soldado1@demo", "SD", "BM", "Soldado Um", {}],
+      ["demo-sd2", "soldado2@demo", "SD", "BM", "Soldado Dois", {}],
+      ["demo-cb1", "cabo@demo", "CB", "BM", "Cabo Um", {}],
+    ];
+    for (const [id, email, posto, quadro, guerra, papel] of us)
+      await S.set("usuarios", id, { email, posto, quadro, guerra, nome: guerra + " (demonstração)", ativo: true, admin: !!papel.admin, b1: !!papel.b1, trocarSenha: false });
+  }
+
+  /* ---------- sessão e cabeçalho ---------- */
+  P.db = null; P.me = null;
+  P.isAdmin = () => !!P.me?.admin;
+  P.isB1 = () => !!(P.me?.b1 || P.me?.admin);
+
+  const MODULOS = [
+    { id: "inicio", nome: "Início", href: "" },
+    { id: "livro", nome: "Livro de Partes", href: "livro-de-partes/" },
+  ];
+
+  function shell(modulo, titulo, sub) {
+    document.body.innerHTML = "";
+    if (P.DEMO) document.body.append(P.h("div", { class: "demo" }, "Modo demonstração: os dados ficam só neste navegador. ",
+      P.h("button", { class: "ghost", onclick: () => confirm("Apagar todos os dados de demonstração?") && P.db.resetDemo() }, "Zerar demonstração")));
+    const who = P.h("div", { class: "who" });
+    document.body.append(
+      P.h("header", { class: "band" }, P.h("div", { class: "in" },
+        P.h("a", { class: "mark", href: ROOT }, P.h("img", { src: ROOT + "img/3gbm.png", alt: "" }),
+          P.h("div", { class: "mark-t" }, P.h("b", {}, titulo), P.h("span", {}, sub || "3º Grupamento Bombeiro Militar · CBMPA"))),
+        who)),
+      P.h("nav", { class: "navbar" }, P.h("div", { class: "in tabs", id: "nav" },
+        MODULOS.map((m) => P.h("a", { class: "tab", href: ROOT + m.href, "aria-current": m.id === modulo ? "page" : null }, m.nome)))),
+      P.h("main", { class: "in", id: "main" }));
+    return who;
+  }
+
+  function telaLogin(titulo) {
+    const main = shell("", titulo);
+    const e = P.h("input", { type: "email", autocomplete: "username", required: true });
+    const s = P.h("input", { type: "password", autocomplete: "current-password", required: !P.DEMO });
+    const msg = P.h("div", { class: "small", style: "color:var(--red)", role: "alert" });
+    const f = P.h("form", { class: "panel login", onsubmit: async (ev) => {
+      ev.preventDefault(); msg.textContent = "";
+      try { await P.db.login(e.value.trim(), s.value); }
+      catch (er) { msg.textContent = /invalid|wrong|not-found|user/.test(er.code || "") ? "E-mail ou senha incorretos." : "Não foi possível entrar: " + (er.message || er.code); }
+    } },
+      P.h("h2", {}, "Entrar"),
+      P.h("label", { class: "f" }, "E-mail", e),
+      P.h("label", { class: "f" }, "Senha", s),
+      msg,
+      P.h("button", { class: "primary", type: "submit" }, "Entrar"),
+      P.DEMO ? null : P.h("button", { type: "button", class: "ghost", onclick: async () => {
+        if (!e.value) return (msg.textContent = "Digite seu e-mail acima.");
+        try { await P.db.resetSenha(e.value.trim()); P.toast("Enviamos um e-mail para redefinir a senha."); } catch (er) { msg.textContent = "Não foi possível enviar: " + er.message; }
+      } }, "Esqueci a senha"));
+    const main2 = P.$("#main"); main2.append(P.h("div", { class: "center" }, f));
+    P.$("#nav").innerHTML = "";
+    if (P.DEMO) {
+      const demo = P.h("div", { class: "panel login" }, P.h("h3", {}, "Entrar como (demonstração)"));
+      P.db.list("usuarios").then((us) => us.sort(P.ordemMil).forEach((u) =>
+        demo.append(P.h("button", { onclick: () => P.db.login(u.email) }, P.nomeMil(u) + (u.admin ? " · administração" : u.b1 ? " · B1" : "")))));
+      main2.firstChild.append(demo);
+      main2.firstChild.style.gap = "16px";
+      main2.firstChild.style.display = "grid";
+    }
+  }
+
+  function telaPrimeiroAcesso(titulo) {
+    shell("", titulo);
+    const a = P.h("input", { type: "password", autocomplete: "new-password", minlength: 6 });
+    const b = P.h("input", { type: "password", autocomplete: "new-password", minlength: 6 });
+    const msg = P.h("div", { class: "small", style: "color:var(--red)" });
+    P.$("#main").append(P.h("div", { class: "center" }, P.h("form", { class: "panel login", onsubmit: async (ev) => {
+      ev.preventDefault();
+      if (a.value.length < 6) return (msg.textContent = "A senha precisa de pelo menos 6 caracteres.");
+      if (a.value !== b.value) return (msg.textContent = "As senhas não conferem.");
+      try {
+        await P.db.trocarSenha(a.value);
+        await P.db.update("usuarios", P.me.id, { trocarSenha: false, confirmadoEm: P.agora() });
+        location.reload();
+      } catch (er) { msg.textContent = er.code === "auth/requires-recent-login" ? "Saia e entre de novo com a senha provisória, depois troque." : "Erro: " + er.message; }
+    } },
+      P.h("h2", {}, "Primeiro acesso"),
+      P.h("p", { class: "muted" }, "Confira seus dados e crie uma senha pessoal."),
+      P.h("div", { class: "note" }, P.h("b", {}, P.nomeMil(P.me)), P.h("br"), P.me.nome || "", P.h("br"), P.me.email),
+      P.h("p", { class: "small muted" }, "Se algum dado estiver errado, avise a B1."),
+      P.h("label", { class: "f" }, "Nova senha", a), P.h("label", { class: "f" }, "Repita a nova senha", b), msg,
+      P.h("button", { class: "primary" }, "Salvar senha"),
+      P.h("button", { type: "button", class: "ghost", onclick: () => P.db.logout() }, "Sair"))));
+  }
+
+  /* P.boot({modulo, titulo, sub, inicio(main)}) */
+  P.boot = async function (opt) {
+    try { P.db = P.DEMO ? await demoInit() : await fbInit(); }
+    catch (er) { document.body.textContent = "Não foi possível conectar. Verifique a internet e recarregue a página. (" + er.message + ")"; return; }
+    let iniciou = false;
+    P.db.onAuth(async (u) => {
+      if (!u) { iniciou = false; P.me = null; return telaLogin(opt.titulo); }
+      if (iniciou) return;
+      let me = await P.db.get("usuarios", u.uid).catch(() => null);
+      if (!me && !P.DEMO) {
+        // primeiro login do administrador definido nas regras do Firestore
+        try {
+          await P.db.set("usuarios", u.uid, { email: u.email, admin: true, b1: true, ativo: true, trocarSenha: false, posto: "", quadro: "", guerra: u.email.split("@")[0], nome: "" });
+          me = await P.db.get("usuarios", u.uid);
+        } catch (_) {}
+      }
+      if (!me || me.ativo === false) {
+        shell("", opt.titulo);
+        P.$("#main").append(P.h("div", { class: "panel" }, P.h("h2", {}, "Acesso não liberado"),
+          P.h("p", {}, "Seu login existe, mas não está ativo no portal. Procure a B1."), P.h("button", { onclick: () => P.db.logout() }, "Sair")));
+        return;
+      }
+      P.me = me; iniciou = true;
+      if (me.trocarSenha) return telaPrimeiroAcesso(opt.titulo);
+      const who = shell(opt.modulo, opt.titulo, opt.sub);
+      who.append(P.h("span", {}, P.nomeMil(me) || me.email), P.h("button", { onclick: () => P.db.logout() }, "Sair"));
+      try { await opt.inicio(P.$("#main")); }
+      catch (er) { console.error(er); P.$("#main").append(P.h("div", { class: "note warn" }, "Erro ao carregar: " + (er.message || er))); }
+    });
+  };
+
+  /* lista de usuários ativos (cache por página) */
+  let usersP = null;
+  P.usuarios = (forcar) => {
+    if (!usersP || forcar) usersP = P.db.list("usuarios").then((l) => l.filter((u) => u.ativo !== false).sort(P.ordemMil));
+    return usersP;
+  };
+  P.dialogo = function (titulo, corpo, botoes) {
+    return new Promise((res) => {
+      const d = P.h("dialog", {}, P.h("form", { method: "dialog", class: "dlg" }, P.h("h2", {}, titulo), corpo,
+        P.h("div", { class: "row", style: "justify-content:flex-end" },
+          (botoes || [["Cancelar", null], ["OK", "ok", "primary"]]).map(([t, v, c]) => P.h("button", { value: v || "", class: c || "" }, t)))));
+      d.addEventListener("close", () => { res(d.returnValue || null); d.remove(); });
+      document.body.append(d); d.showModal();
+    });
+  };
+})();
