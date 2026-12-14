@@ -146,7 +146,7 @@
   };
   EF.msgErro = function (er) {
     const c = er.code || "";
-    if (c.includes("email-already-in-use")) return "Este e-mail já tem login no Firebase.";
+    if (c.includes("email-already-in-use")) return "Este e-mail ainda tem conta de login no Firebase (acesso excluído antes?). Apague a conta em Firebase › Authentication e tente de novo.";
     if (c.includes("invalid-email")) return "E-mail inválido.";
     if (c.includes("too-many-requests")) return "O Firebase limitou a criação de contas por agora; tente de novo em 1 hora.";
     if (c.includes("permission")) return "Sem permissão para esta ação.";

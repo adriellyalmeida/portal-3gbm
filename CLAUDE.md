@@ -15,7 +15,7 @@ Guia para o Claude trabalhar neste repositório. Responda em português.
 
 ## Perfis
 - `usuarios/{uid}`: `posto`, `quadro`, `guerra`, `nome`, `email`, `ativo`, `trocarSenha`, `admin`, `b1`, `auxAdm`. Lido por todos os ativos: dados pessoais ficam no pecúlio.
-- **Administração** (`admin`): tudo; vê todo o livro, dá ciente e visto, configura o livro.
+- **Administração** (`admin`): tudo; vê todo o livro, dá ciente e visto, configura o livro; exclui acessos em "Efetivo e acessos" (apaga `usuarios/{uid}` e desliga o pecúlio; a conta do Firebase Authentication só sai pelo console, o site não tem como apagá-la).
 - **B1** (`b1`): cadastra o efetivo e cria logins; designa o serviço do dia. Não lê o conteúdo das partes.
 - **Aux. administrativo** (`auxAdm`, ex.: voluntário civil, posto `VOL CIVIL`): usa só o módulo Alterações.
 - **Militar**: vê só as partes em que está designado.

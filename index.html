@@ -7,11 +7,11 @@
 <link rel="icon" href="img/icone-192.png">
 <link rel="apple-touch-icon" href="img/icone-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Source+Sans+3:wght@400;600;700&family=IBM+Plex+Mono:wght@500&display=swap">
-<link rel="stylesheet" href="assets/portal.css?v=20261214b">
+<link rel="stylesheet" href="assets/portal.css?v=20261214c">
 </head><body>
-<script src="firebase-config.js?v=20261214b"></script>
-<script src="assets/core.js?v=20261214b"></script>
-<script src="assets/efetivo.js?v=20261214b"></script>
+<script src="firebase-config.js?v=20261214c"></script>
+<script src="assets/core.js?v=20261214c"></script>
+<script src="assets/efetivo.js?v=20261214c"></script>
 <script>
 /* Página inicial do portal: "meu serviço", módulos e cadastro do efetivo (B1/administração). */
 const { h } = P;
@@ -76,12 +76,16 @@ async function telaUsuarios(main) {
     const us = (await P.db.list("usuarios")).sort(P.ordemMil);
     lista.innerHTML = "";
     const busca = h("input", { type: "search", placeholder: "Buscar por nome, posto ou e-mail" });
-    const tb = h("tbody");
+    const tb = h("tbody"), sel = new Set(), adm = P.isAdmin();
+    const btExcl = h("button", { class: "ghost danger", style: adm ? "" : "display:none", onclick: () => excluir(us.filter((u) => sel.has(u.id))) });
+    const marcar = () => { btExcl.disabled = !sel.size; btExcl.textContent = `Excluir acesso dos selecionados (${sel.size})`; };
     const desenha = () => {
       tb.innerHTML = "";
       const q = busca.value.toLowerCase();
       for (const u of us.filter((u) => !q || JSON.stringify([u.posto, u.guerra, u.nome, u.email]).toLowerCase().includes(q)))
         tb.append(h("tr", {},
+          adm ? h("td", {}, u.id === P.me.id ? null : h("input", { type: "checkbox", "aria-label": "Selecionar", checked: sel.has(u.id),
+            onchange: (ev) => { ev.target.checked ? sel.add(u.id) : sel.delete(u.id); marcar(); } })) : null,
           h("td", {}, h("b", {}, P.nomeMil(u)), h("div", { class: "small muted" }, u.nome || "")),
           h("td", { class: "small" }, u.email),
           h("td", {}, u.admin ? h("span", { class: "chip red" }, "Adm") : null, " ", u.b1 ? h("span", { class: "chip info" }, "B1") : null, " ",
@@ -89,16 +93,17 @@ async function telaUsuarios(main) {
             u.ativo === false ? h("span", { class: "chip" }, "Inativo") : u.trocarSenha ? h("span", { class: "chip warn" }, "1º acesso") : h("span", { class: "chip ok" }, "Ativo")),
           h("td", {}, h("button", { class: "ghost", onclick: () => editar(u) }, "Editar"))));
     };
-    busca.oninput = desenha;
-    lista.append(h("div", { class: "row spread" }, h("h3", {}, us.length + " cadastrados"), h("div", { class: "grow", style: "max-width:340px" }, busca)),
-      h("div", { class: "scroll" }, h("table", { class: "t" }, h("thead", {}, h("tr", {}, h("th", {}, "Militar"), h("th", {}, "E-mail"), h("th", {}, "Situação"), h("th", {}))), tb)));
+    busca.oninput = desenha; marcar();
+    lista.append(h("div", { class: "row spread" }, h("h3", {}, us.length + " cadastrados"), h("div", { class: "row grow", style: "max-width:640px;justify-content:flex-end" }, btExcl, busca)),
+      h("div", { class: "scroll" }, h("table", { class: "t" }, h("thead", {}, h("tr", {}, adm ? h("th", {}) : null, h("th", {}, "Militar"), h("th", {}, "E-mail"), h("th", {}, "Situação"), h("th", {}))), tb)));
     desenha();
   }
   async function editar(u) {
     const f = campos(u);
     const r = await P.dialogo("Editar " + P.nomeMil(u), h("div", { class: "gf" }, f.el,
       h("label", { class: "ck" }, f.ativo, "Ativo no portal")),
-      [["Cancelar"], ...(P.DEMO ? [] : [["Enviar e-mail de nova senha", "reset"]]), ["Salvar", "ok", "primary"]]);
+      [["Cancelar"], ...(P.isAdmin() && u.id !== P.me.id ? [["Excluir acesso", "excluir"]] : []), ...(P.DEMO ? [] : [["Enviar e-mail de nova senha", "reset"]]), ["Salvar", "ok", "primary"]]);
+    if (r === "excluir") return excluir([u]);
     if (r === "reset") { await P.db.resetSenha(u.email); return P.toast("E-mail de redefinição enviado para " + u.email); }
     if (r !== "ok") return;
     const d = f.dados();
@@ -107,6 +112,22 @@ async function telaUsuarios(main) {
     if (P.isAdmin()) patch.admin = d.admin;
     await P.db.update("usuarios", u.id, patch);
     P.toast("Salvo."); P.usuarios(true); render();
+  }
+  /* exclui o perfil do portal (a pessoa não entra mais); a conta de login no Firebase só sai pelo console */
+  async function excluir(lista) {
+    lista = lista.filter((u) => u.id !== P.me.id);
+    if (!lista.length) return;
+    const nomes = lista.slice(0, 8).map(P.nomeMil).join(", ") + (lista.length > 8 ? ` e mais ${lista.length - 8}` : "");
+    if (!confirm(`Excluir o acesso de ${lista.length} militar(es)?\n${nomes}\n\nEles deixam de entrar no portal. O pecúlio e o que já foi lançado no livro continuam.`)) return;
+    let ok = 0;
+    for (const u of lista) {
+      try {
+        for (const pc of await P.db.list("peculio", [["uid", "==", u.id]]).catch(() => [])) await P.db.update("peculio", pc.id, { uid: P.DEL });
+        await P.db.del("usuarios", u.id); ok++;
+      } catch (er) { P.toast(P.nomeMil(u) + ": " + msgErro(er), true); }
+    }
+    P.usuarios(true); render();
+    P.toast(`${ok} acesso(s) excluído(s).` + (P.DEMO ? "" : " Para usar o mesmo e-mail num novo login, apague também a conta em Firebase › Authentication."));
   }
   render();
 }
