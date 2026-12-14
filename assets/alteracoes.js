@@ -204,7 +204,7 @@
       const prazo = h("input", { type: "number", min: 1, value: 48 });
       const acerca = h("textarea", { rows: 2, placeholder: "Ex.: do desaparecimento do kit de estepe da VTR AR-132" });
       acerca.value = a.tipo === "falta" && e ? `da sua falta ${e[0] === "o" ? "ao" : "à"} ${d.exped} do dia ${P.dataBR(a.data)}`
-        : `do fato registrado no item ${a.letra ? a.letra + ")" : "VII"}`;
+        : String(a.numeroParte || "").trim() ? `do fato registrado no item ${a.letra ? a.letra + ")" : "VII"}` : `do fato ocorrido em ${P.dataBR(a.data)}`;
       if (!(await pedir("Emitir memorando (notificação)", [campo("Ao (militar)", ao),
         h("div", { class: "gf" }, campo("Assunto", assunto), campo("Prazo (horas)", prazo)),
         campo("Informações acerca… (complete a frase)", acerca),
@@ -216,6 +216,8 @@
     };
 
     const copia = async () => {
+      // cópia autêntica é de item do livro: parte sem número (alteração avulsa) não tem o que copiar
+      if (!String(a.numeroParte || "").trim()) return P.dialogo("Cópia autêntica", h("p", {}, "A cópia autêntica só pode ser emitida de parte com número. Esta alteração está sem nº da parte (avulsa). Se ela foi lançada no livro, informe o número em Editar."), [["Entendi", "ok", "primary"]]);
       const cfg = LC.cfg();
       const ao = h("input", { value: cfg.copiaDestino || "", placeholder: "Ex.: CEL QOBM Fulano - Comandante Operacional do CBMPA" });
       const letra = h("input", { value: (a.letra || "").toUpperCase(), maxlength: 3, style: "max-width:90px" });

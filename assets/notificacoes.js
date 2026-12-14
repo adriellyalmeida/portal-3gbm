@@ -63,10 +63,7 @@
     ? `Portal do 3º GBM: você recebeu o Memorando nº ${n.numero} (${n.assunto || "notificação"}). Entre no portal, dê o ciente e responda no prazo: ${urlPortal()}`
     : `Portal do 3º GBM: novo comunicado "${n.titulo}". Leia e confirme a leitura no portal: ${urlPortal()}`;
   // texto do memorando (o mesmo do PDF)
-  NT.corpoMemorando = (n) => {
-    const prazo = +n.prazo || 48, c = n.ctx || {};
-    return `Solicita-se a Vossa Senhoria que forneça, no prazo de ${prazo} (${P.extenso(prazo, false)}) horas, informações acerca ${n.acerca || "___"}, conforme registrado no Livro de Partes do Oficial de Dia, na Parte nº ${c.numeroParte || "___"}, de ${P.dataExt(c.data).replace(/ de \d{4}$/, "")}.`;
-  };
+  NT.corpoMemorando = (n) => PV.corpoMemorando(n, n.ctx || {});
 
   /* ---------- envio do memorando (chamado pelas Alterações) ---------- */
   NT.enviarMemorando = async function (p, a) {
@@ -215,7 +212,7 @@
         h("div", { class: "row spread" }, h("h3", {}, `Assunto: ${n.assunto || ""}`), h("span", { class: "chip " + cor }, sit)),
         h("div", { class: "small muted" }, `Da: ${[em.posto, em.nome].filter(Boolean).join(" ")}${em.funcao ? " – " + em.funcao : ""} · Ao: ${n.paraNome} · ${P.dataBR(n.data)}`),
         h("p", { style: "margin-top:12px;font-size:1.05em" }, NT.corpoMemorando(n)),
-        n.ctx?.texto ? h("div", { class: "note small" }, h("b", {}, `Item ${n.ctx.letra ? n.ctx.letra + ") " : ""}registrado na parte: `), n.ctx.texto) : null,
+        n.ctx?.texto ? h("div", { class: "note small" }, h("b", {}, String(n.ctx.numeroParte || "").trim() ? `Item ${n.ctx.letra ? n.ctx.letra + ") " : ""}registrado na parte: ` : "Alteração registrada: "), n.ctx.texto) : null,
         h("div", { class: "small muted" }, n.cienteEm ? `Ciente em ${P.horaBR(n.cienteEm)} · prazo até ${P.horaBR(n.prazoAte)}` : `Prazo: ${n.prazo} horas a partir do ciente.`)));
     // o militar notificado
     if (souDest) {

@@ -16,6 +16,13 @@
     if (tipo === "Cópia autêntica") Object.assign(p, { destino: cfg.copiaDestino || "", letra: (ctx.letra || "").toUpperCase(), texto: ctx.texto || "" });
     return p;
   };
+  /* texto do memorando; parte sem número = alteração avulsa (não lançada no livro): sem a citação do livro */
+  PV.corpoMemorando = (p, ctx = {}) => {
+    const prazo = +p.prazo || 48;
+    const livro = String(ctx.numeroParte || "").trim()
+      ? `, conforme registrado no Livro de Partes do Oficial de Dia, na Parte nº ${ctx.numeroParte}, de ${P.dataExt(ctx.data).replace(/ de \d{4}$/, "")}` : "";
+    return `Solicita-se a Vossa Senhoria que forneça, no prazo de ${prazo} (${P.extenso(prazo, false)}) horas, informações acerca ${p.acerca || "___"}${livro}.`;
+  };
   PV.rotulo = (p) => p.tipo + (p.numero ? " " + p.numero : "") + (p.tipo !== "Ciente" && p.situacao === "Concluída" ? " ✓" : "");
   PV.resumo = (p) => [p.tipo === "Ciente" ? p.por : p.destino, p.assunto && p.tipo === "Memorando" ? p.assunto : "", p.descricao || p.acerca || ""].filter(Boolean).join(" · ");
   PV.chips = (provs) => (provs || []).map((p) => h("span", { class: "chip " + (p.tipo === "Ciente" || p.situacao === "Concluída" ? "ok" : "warn"),
@@ -67,6 +74,7 @@
       const cfg = LC.cfg(), em = cfg.docEmitente || {};
       if (!em.nome) return P.toast("Cadastre o emitente dos documentos em Livro de Partes > Configurações (administração).", true);
       if (p.tipo === "Memorando" && !p.destino) return P.toast("Informe o destinatário do memorando.", true);
+      if (p.tipo === "Cópia autêntica" && !opts.leitura && !String(ctx.numeroParte || "").trim()) return P.toast("A cópia autêntica só pode ser emitida de parte com número.", true);
       if (!p.numero && !opts.leitura) {
         const ano = +(p.data || P.hoje()).slice(0, 4);
         const n = await P.db.proximoNumero(ano, p.tipo === "Memorando" ? "numMemorando" : "numCopia");
@@ -151,7 +159,7 @@
     const ao = u ? `${u.posto} ${u.quadro || ""} ${String(u.nome || u.guerra).toUpperCase()}`.replace(/\s+/g, " ") : p.destino;
     const assina = u ? `${String(u.nome || u.guerra).toUpperCase()} - ${u.posto} ${u.quadro || ""}`.replace(/\s+/g, " ").trim() : String(p.destino || "").toUpperCase();
     const prazo = +p.prazo || 48;
-    const corpo = `Solicita-se a Vossa Senhoria que forneça, no prazo de ${prazo} (${P.extenso(prazo, false)}) horas, informações acerca ${p.acerca || "___"}, conforme registrado no Livro de Partes do Oficial de Dia, na Parte nº ${ctx.numeroParte || "___"}, de ${P.dataExt(ctx.data).replace(/ de \d{4}$/, "")}.`;
+    const corpo = PV.corpoMemorando(p, ctx);
     let y = await cabecalho(doc);
     const y0 = y, half = TW * 0.55, x2 = M + half;
     doc.setLineWidth(0.8);
