@@ -10,7 +10,7 @@
   const MES = (iso) => { const d = new Date(iso + "T12:00:00"); const m = P.MESES[d.getMonth()]; return `${d.getDate()} de ${m[0].toUpperCase() + m.slice(1)} de ${d.getFullYear()}`; };
 
   PV.nova = (tipo, ctx) => {
-    const cfg = LC.cfg(), p = { id: P.uid(), tipo, data: P.hoje(), situacao: tipo === "Ciente" ? "Concluída" : "Pendente", numero: "", destino: "", descricao: "", porUid: P.me.id, porAdmin: P.isAdmin() };
+    const cfg = LC.cfg(), p = { id: P.uid(), tipo, data: P.hoje(), situacao: tipo === "Ciente" ? "Concluída" : "Pendente", numero: "", destino: "", descricao: "", porUid: P.me.id, porNome: P.nomeMil(P.me), porAdmin: P.isAdmin() };
     if (tipo === "Ciente") { const em = cfg.docEmitente || {}; p.por = P.isAdmin() ? P.nomeMil(P.me) : [em.posto, em.nome].filter(Boolean).join(" "); }
     if (tipo === "Memorando") Object.assign(p, { assunto: "JUSTIFICATIVA", prazo: 48, acerca: "" });
     if (tipo === "Cópia autêntica") Object.assign(p, { destino: cfg.copiaDestino || "", letra: (ctx.letra || "").toUpperCase(), texto: ctx.texto || "" });

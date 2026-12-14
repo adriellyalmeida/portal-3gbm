@@ -36,7 +36,7 @@
       : { data: ultimo.data || P.hoje(), numeroParte: ultimo.numeroParte || "", ofDia: ultimo.ofDia || "", letra: "", tipo: "livre", dados: {}, providencias: [] };
     if (!a) return main.append(h("div", { class: "note warn" }, "Alteração não encontrada."), h("a", { class: "btn", href: "#" }, "Voltar"));
     // depois do despacho da administração, o aux. administrativo só consulta
-    const travada = !P.isAdmin() && !!a.despachado;
+    const travada = id && !podeEditar(a);
     if (travada) { location.replace("#/ver/" + id); return; }
     const data = h("input", { type: "date", value: a.data, required: true });
     const num = h("input", { inputmode: "numeric", value: a.numeroParte || "", placeholder: "Ex.: 319" });
@@ -154,9 +154,9 @@
     const us = await P.usuarios();
     const recarregar = () => rota(main.parentNode);
     // grava só as providências (quem cadastra pode acrescentar mesmo depois do despacho)
-    const gravarProvs = async (extra = {}) => {
-      await P.db.update("alteracoes", id, { providencias: provs, atualizadoEm: P.agora(), atualizadoPor: P.me.id, atualizadoPorNome: P.nomeMil(P.me), ...extra });
-    };
+    // grava só as providências: a "última alteração" do rodapé fica para a edição do lançamento
+    const gravarProvs = async (extra = {}) => { await P.db.update("alteracoes", id, { providencias: provs, ...extra }); };
+    const resolvida = (extra = {}) => ({ despachado: true, despachoEm: a.despachoEm || P.agora(), despachoPor: a.despachoPor || P.me.id, despachoPorNome: a.despachoPorNome || P.nomeMil(P.me), ...extra });
     const dl = (idDl, nomes) => h("datalist", { id: idDl }, nomes.map((n) => h("option", { value: n })));
     const campo = (rot, el) => h("label", { class: "f" }, rot, el);
     // formulário em diálogo: repete enquanto faltar campo obrigatório
@@ -177,10 +177,20 @@
       const dt = h("input", { type: "date", value: P.hoje() });
       if (!(await pedir("Despachar", [dl("dl-adm", adm), campo("Encaminhar a", dest), campo("Teor do despacho", teor), campo("Data", dt)], "Despachar",
         () => (!dest.value.trim() ? "Informe a quem despachar." : "")))) return;
-      const p = { ...PV.nova("Despacho", ctx), destino: dest.value.trim(), descricao: teor.value.trim(), data: dt.value || P.hoje() };
+      const u = us.find((x) => P.nomeMil(x) === dest.value.trim());
+      const p = { ...PV.nova("Despacho", ctx), destino: dest.value.trim(), destinoUid: u ? u.id : "", descricao: teor.value.trim(), data: dt.value || P.hoje() };
       provs.push(p);
-      await gravarProvs({ despachado: true, despachoEm: a.despachoEm || P.agora(), despachoPor: a.despachoPor || P.me.id, despachoPorNome: a.despachoPorNome || P.nomeMil(P.me) });
+      await gravarProvs(resolvida());
       P.toast("Despachado a " + p.destino + "."); recarregar();
+    };
+
+    // ciente: para a alteração que não precisa de despacho (tira de "aguardando despacho")
+    const ciente = async () => {
+      const obs = h("input", { placeholder: "Opcional" });
+      if (!(await pedir("Dar ciente", [h("p", {}, "Registrar o ciente do Comando nesta alteração, sem despacho."), campo("Observação", obs)], "Dar ciente", () => ""))) return;
+      provs.push({ ...PV.nova("Ciente", ctx), por: P.nomeMil(P.me), descricao: obs.value.trim() });
+      await gravarProvs(resolvida());
+      P.toast("Ciente registrado."); recarregar();
     };
 
     const memorando = async () => {
@@ -227,17 +237,18 @@
     const itemProv = (p, i) => {
       const acoes = [];
       if (p.tipo === "Memorando" || p.tipo === "Cópia autêntica") acoes.push(h("button", { class: "ghost", onclick: () => PV.gerar(p, ctx, { leitura: true }) }, "Baixar PDF"));
-      const podeConcluir = p.tipo === "Despacho" ? P.isAdmin() : P.podeCadastrar();
+      // despacho: conclui o destinatário ou o Comando
+      const podeConcluir = p.tipo === "Despacho" ? P.isAdmin() || (p.destinoUid && p.destinoUid === P.me.id) : P.podeCadastrar();
       if (p.tipo !== "Ciente" && p.situacao !== "Concluída" && podeConcluir)
         acoes.push(h("button", { class: "ghost", onclick: async () => { provs[i] = { ...p, situacao: "Concluída", concluidaEm: P.agora(), concluidaPorNome: P.nomeMil(P.me) }; await gravarProvs(); recarregar(); } }, "Marcar concluída"));
       if (P.isAdmin()) acoes.push(h("button", { class: "ghost danger", onclick: async () => {
         if (!confirm(`Remover ${PV.rotulo(p)} desta alteração?`)) return;
         provs.splice(i, 1);
-        const desp = provs.some((x) => x.tipo === "Despacho");
+        const desp = provs.some((x) => x.tipo === "Despacho" || (x.tipo === "Ciente" && x.porAdmin));
         await gravarProvs(desp ? {} : { despachado: false, despachoEm: P.DEL, despachoPor: P.DEL, despachoPorNome: P.DEL }); recarregar();
       } }, "Remover"));
       return h("div", { class: "item" }, h("div", { class: "row spread" },
-        h("div", { class: "row", style: "gap:8px" }, PV.chips([p]), h("span", { class: "small muted" }, P.dataBR(p.data))), h("div", { class: "row" }, acoes)),
+        h("div", { class: "row", style: "gap:8px" }, PV.chips([p]), h("span", { class: "small muted" }, P.dataBR(p.data) + (p.porNome ? " · por " + p.porNome : ""))), h("div", { class: "row" }, acoes)),
         h("div", { class: "small" }, p.tipo === "Despacho" ? ["Encaminhado a ", h("b", {}, p.destino || "—"), p.descricao ? ": " + p.descricao : ""]
           : p.tipo === "Memorando" ? ["Ao ", h("b", {}, p.destino || "—"), ` · ${p.assunto || ""} · prazo ${p.prazo || 48} h · acerca ${p.acerca || "—"}`]
           : p.tipo === "Cópia autêntica" ? ["Ao ", h("b", {}, p.destino || "—")] : PV.resumo(p)),
@@ -245,10 +256,10 @@
     };
 
     const info = (rot, v) => h("div", {}, h("div", { class: "small muted" }, rot), h("div", {}, v || "—"));
-    const podeEditar = P.isAdmin() || !a.despachado;
+    const soCiente = a.despachado && !provs.some((x) => x.tipo === "Despacho");
     main.append(...[
       h("div", { class: "row spread" }, h("h2", {}, "Alteração"), h("a", { class: "btn", href: "#" }, "Voltar")),
-      a.despachado ? h("div", { class: "note" }, h("b", {}, "Despachada"), a.despachoPorNome ? ` por ${a.despachoPorNome} em ${P.horaBR(a.despachoEm)}` : "",
+      a.despachado ? h("div", { class: "note" }, h("b", {}, soCiente ? "Ciente do Comando" : "Despachada"), a.despachoPorNome ? ` por ${a.despachoPorNome} em ${P.horaBR(a.despachoEm)}` : "",
           P.isAdmin() ? "." : ". Só o Comando corrige o lançamento; memorando e cópia autêntica continuam liberados.")
         : h("div", { class: "note warn" }, h("b", {}, "Aguardando despacho do Comando.")),
       h("section", { class: "panel" }, h("h3", {}, "Parte"),
@@ -260,13 +271,16 @@
         provs.length ? h("div", { class: "lines" }, provs.map(itemProv)) : h("p", { class: "muted small" }, "Nenhuma providência ainda.")),
       a.criadoPorNome ? h("p", { class: "small muted" }, `Lançada por ${a.criadoPorNome} em ${P.horaBR(a.criadoEm)}` + (a.atualizadoPorNome ? ` · última alteração por ${a.atualizadoPorNome} em ${P.horaBR(a.atualizadoEm)}` : "")) : null,
       h("div", { class: "sticky-actions row" },
-        podeEditar ? h("a", { class: "btn", href: "#/editar/" + id }, "Editar") : null,
-        P.isAdmin() ? h("button", { class: "primary", onclick: despachar }, a.despachado ? "Despachar novamente" : "Despachar") : null,
+        podeEditar(a) ? h("a", { class: "btn", href: "#/editar/" + id }, "Editar") : null,
+        P.isAdmin() && !a.despachado ? h("button", { onclick: ciente }, "Dar ciente") : null,
+        P.isAdmin() ? h("button", { class: "primary", onclick: despachar }, provs.some((x) => x.tipo === "Despacho") ? "Despachar novamente" : "Despachar") : null,
         h("button", { onclick: memorando }, "Emitir memorando"),
         h("button", { onclick: copia }, "Extrair cópia autêntica"),
         P.isAdmin() ? h("button", { class: "ghost danger", onclick: excluir }, "Excluir") : null),
     ].filter(Boolean));
   }
+  // Comando sempre; B1 até o despacho; voluntário só o que ele lançou, até o despacho
+  const podeEditar = (a) => P.isAdmin() || (!a.despachado && (!P.isVol() || a.criadoPor === P.me.id));
   const proxLetra = (l) => (/^[a-y]$/i.test(l) ? String.fromCharCode(l.charCodeAt(0) + 1) : "");
 
   /* ---------- lista de Oficiais de Dia (config/oficiaisDia) ---------- */
