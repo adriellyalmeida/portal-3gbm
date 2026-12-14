@@ -282,7 +282,8 @@
   const MODULOS = [
     { id: "inicio", nome: "Início", href: "" },
     { id: "livro", nome: "Livro de Partes", href: "livro-de-partes/", pode: () => !P.isVol() },
-    { id: "livro", nome: "Escala de serviço", href: "livro-de-partes/#/designar", pode: () => P.isVol() },
+    { id: "livro", nome: "Designar serviço", href: "livro-de-partes/#/designar", pode: () => P.isVol() },
+    { id: "escalas", nome: "Escala", href: "escalas/" },
     { id: "alteracoes", nome: "Alterações", href: "alteracoes/", pode: () => P.podeCadastrar() },
     { id: "peculio", nome: "Pecúlio", href: "peculio/", pode: () => P.podeCadastrar() },
     { id: "notificacoes", nome: "Notificações", href: "notificacoes/", pode: () => !P.isVol() },

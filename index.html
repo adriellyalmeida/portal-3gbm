@@ -7,11 +7,11 @@
 <link rel="icon" href="img/icone-192.png?v=2">
 <link rel="apple-touch-icon" href="img/icone-192.png?v=2">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Source+Sans+3:wght@400;600;700&family=IBM+Plex+Mono:wght@500&display=swap">
-<link rel="stylesheet" href="assets/portal.css?v=20261214s">
+<link rel="stylesheet" href="assets/portal.css?v=20261214t">
 </head><body>
-<script src="firebase-config.js?v=20261214s"></script>
-<script src="assets/core.js?v=20261214s"></script>
-<script src="assets/efetivo.js?v=20261214s"></script>
+<script src="firebase-config.js?v=20261214t"></script>
+<script src="assets/core.js?v=20261214t"></script>
+<script src="assets/efetivo.js?v=20261214t"></script>
 <script>
 /* Página inicial do portal: "meu serviço", módulos e cadastro do efetivo (B1/administração). */
 const { h } = P;
@@ -32,7 +32,8 @@ function rota(root) {
 async function telaInicio(main) {
   main.append(h("h2", {}, "Olá, " + (P.me.guerra || "")));
   if (P.isVol()) return main.append(h("div", { class: "tiles" },
-    h("a", { class: "tile", href: "livro-de-partes/#/designar" }, h("b", {}, "Escala de serviço"), h("span", { class: "muted small" }, "Designar Of de Dia, Adjunto e Auxiliar.")),
+    h("a", { class: "tile", href: "escalas/" }, h("b", {}, "Escala"), h("span", { class: "muted small" }, "Escala de serviço ordinário: importar, lançar e conferir.")),
+    h("a", { class: "tile", href: "livro-de-partes/#/designar" }, h("b", {}, "Designar serviço"), h("span", { class: "muted small" }, "Of de Dia, Adjunto e Auxiliar do Livro de Partes.")),
     h("div", { class: "tile off" }, h("b", {}, "Extras"), h("span", { class: "muted small" }, "Em breve")),
     h("a", { class: "tile", href: "peculio/" }, h("b", {}, "Pecúlio"), h("span", { class: "muted small" }, "Dados do efetivo.")),
     h("a", { class: "tile", href: "alteracoes/" }, h("b", {}, "Alterações"), h("span", { class: "muted small" }, "Lançamento das participações do livro."))));
@@ -51,13 +52,23 @@ async function telaInicio(main) {
       h("span", { class: "muted small" }, P.isAdmin() ? "Todas as partes, visto e arquivo em PDF." : P.isB1() ? "Todas as partes (consulta) e escala de serviço." : "Partes em que você está de serviço.")),
     P.isAuxAdm() ? h("a", { class: "tile", href: "alteracoes/" }, h("b", {}, "Alterações"),
       h("span", { class: "muted small" }, "Lançamento das participações do livro, providências e filtros.")) : null,
-    h("div", { class: "tile off" }, h("b", {}, "Escalas"), h("span", { class: "muted small" }, "Em breve")),
+    h("a", { class: "tile", href: "escalas/" }, h("b", {}, "Escala"), h("span", { class: "muted small" }, P.podeCadastrar() ? "Escala de serviço ordinário: importar, lançar e publicar." : "Escala de serviço publicada e os seus próximos serviços.")),
     h("div", { class: "tile off" }, h("b", {}, "Extras"), h("span", { class: "muted small" }, "Em breve")),
     h("a", { class: "tile", href: "notificacoes/" }, h("b", {}, "Notificações"),
       h("span", { class: "muted small" }, P.isB1() ? "Memorandos enviados, comunicados e as suas." : "Memorandos e comunicados para você.")),
     P.isB1() ? h("a", { class: "tile", href: "peculio/" }, h("b", {}, "Pecúlio"), h("span", { class: "muted small" }, "Dados do efetivo: documentos, contato, endereço e datas.")) : null,
     P.isB1() ? h("a", { class: "tile", href: "#/usuarios" }, h("b", {}, "Efetivo e acessos"), h("span", { class: "muted small" }, "Cadastrar militares e criar logins.")) : null);
   main.append(tiles);
+
+  // próximos serviços na escala publicada
+  P.db.list("escala", [["membrosPub", "array-contains", P.me.id]]).then((ls) => {
+    const prox = ls.filter((d) => d.id >= P.hoje()).sort((a, b) => (a.id > b.id ? 1 : -1)).slice(0, 5);
+    if (!prox.length) return;
+    tiles.before(h("section", { class: "panel" }, h("h3", {}, "Meus próximos serviços (escala)"),
+      h("div", { class: "lines" }, prox.map((d) => h("a", { href: "escalas/#/semana/" + d.id, class: "row spread", style: "color:inherit;text-decoration:none" },
+        h("span", {}, h("b", {}, P.dataBR(d.id)), " · " + P.diaSemana(d.id) + (d.id === P.hoje() ? " (hoje)" : "")),
+        h("span", { class: "muted small" }, (d.itens || []).filter((i) => i.uid === P.me.id).map((i) => i.f).join(", ")))))));
+  }).catch(() => {});
 
   // serviços designados para mim: de 7 dias atrás em diante; mostra os que ainda pedem algo
   const desde = P.isoAdd(P.hoje(), -7);

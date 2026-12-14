@@ -46,14 +46,22 @@ service cloud.firestore {
     // config/livro (listas do livro), config/numeracao (nº da parte), config/numMemorando e numCopia (nº dos documentos)
     match /config/{id} {
       allow read: if ativo();
-      allow create, update: if admin() || (id in ['numeracao', 'numMemorando', 'numCopia'] && cad())
-        // lista de Oficiais de Dia (de fora do efetivo) das alterações: quem cadastra só acrescenta nomes
-        || (id == 'oficiaisDia' && cad() && request.resource.data.lista is list
+      allow create, update: if admin() || (id in ['numeracao', 'numMemorando', 'numCopia', 'escala'] && cad())
+        // listas de nomes de fora do efetivo (Oficiais de Dia das alterações, externos da escala): quem cadastra só acrescenta
+        || (id in ['oficiaisDia', 'externosEscala'] && cad() && request.resource.data.lista is list
             && (resource == null || request.resource.data.lista.hasAll(resource.data.get('lista', []))));
       allow delete: if admin();
     }
 
     // designação do serviço do dia (escala: Of de Dia, Adjunto, Auxiliar): quem cadastra lança, todos veem
+    // escala de serviço ordinário: quem cadastra lança; o efetivo lê o dia publicado (e as consultas por membrosPub)
+    match /escala/{d} {
+      allow read: if cad() || (ativo() && (resource.data.get('publicada', false) == true
+                                          || request.auth.uid in resource.data.get('membrosPub', [])));
+      allow create, update: if cad();
+      allow delete: if admin();
+    }
+
     match /servico/{d} {
       allow read: if ativo();
       allow create, update: if cad();

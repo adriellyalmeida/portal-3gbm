@@ -1,0 +1,353 @@
+/* Módulo Escala (escala de serviço ordinário).
+   escala/{AAAA-MM-DD}: itens [{f: função, nome, uid?, ext?}], membros [uids], publicada, membrosPub (= membros quando publicada).
+   config/escala: funcoes (linhas da grade), apelidos {texto normalizado: uid | "EXT"} (como cada nome da planilha foi resolvido).
+   config/externosEscala: lista de militares de fora do 3º GBM (aparecem em verde; só acrescentar, só o Comando remove).
+   Quem cadastra (B1, voluntário, Comando) importa a planilha ou digita na grade; B1 e Comando publicam:
+   a escala fica visível ao efetivo, o CMD DE SOS vira o Oficial de Dia e o ADJ/FISCAL o Adjunto no Livro de Partes,
+   e (opcional) sai um comunicado. O militar vê a escala publicada e os seus próximos serviços. */
+(function () {
+  const { h } = P;
+  const E = (window.EscApp = {});
+  const FUNCOES_PADRAO = ["CMD DE SOS", "ADJ / FISCAL", "CHEFE INCÊNDIO", "CHEFE SALVAMENTO", "COND ABT-49", "COND AT-15", "COND ABS", "COND UR", "AUX AT-15",
+    "COMP ABT 1", "COMP ABT 2", "COMP ABT 3", "COMP ABS 1", "COMP ABS 2", "SOCOR UR 1", "SOCOR UR 2"];
+  const VERDE = "#c6f6c6", VERDE_TXT = "#123d12";
+  const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[º°ª]/g, "O").replace(/[^A-Z0-9]+/g, " ").trim();
+  const ehCmd = (f) => /^CMD/.test(norm(f));
+  const ehAdj = (f) => /^ADJ/.test(norm(f));
+  let US = [], CFG = { funcoes: FUNCOES_PADRAO, apelidos: {} }, EXT = [];
+
+  E.inicio = async function (main) {
+    US = (await P.usuarios()).filter((u) => u.ativo !== false && P.perfilDe(u) !== "voluntario" && u.posto !== "VOL CIVIL");
+    await carregarCfg();
+    const go = () => { window.scrollTo(0, 0); rota(main); };
+    window.onhashchange = go; go();
+  };
+  async function carregarCfg() {
+    const [c, x] = await Promise.all([P.db.get("config", "escala").catch(() => null), P.db.get("config", "externosEscala").catch(() => null)]);
+    CFG = { funcoes: FUNCOES_PADRAO, apelidos: {}, ...(c || {}) };
+    EXT = (x?.lista || []).slice();
+  }
+  function rota(root) {
+    const main = h("div", { style: "display:flex;flex-direction:column;gap:18px" });
+    root.replaceChildren(main);
+    const hs = location.hash.replace(/^#\/?/, "").split("/");
+    if (hs[0] === "editar" && P.podeCadastrar()) return editor(main, diasDe(hs[1] || inicioSemana(P.hoje()), +hs[2] || 7));
+    if (hs[0] === "importar" && P.podeCadastrar()) return importar(main);
+    if (hs[0] === "externos" && P.podeCadastrar()) return telaExternos(main);
+    return ver(main, hs[0] === "semana" && hs[1] ? hs[1] : inicioSemana(P.hoje()));
+  }
+
+  /* ---------- datas ---------- */
+  // a semana da escala começa na sexta-feira (como a planilha)
+  const inicioSemana = (iso) => { const d = new Date(iso + "T12:00:00"); return P.isoAdd(iso, -((d.getDay() - 5 + 7) % 7)); };
+  const diasDe = (ini, n) => [...Array(n).keys()].map((i) => P.isoAdd(ini, i));
+  const ddmm = (iso) => iso.slice(8, 10) + "/" + iso.slice(5, 7);
+  const semanaTxt = (ds) => `${P.dataBR(ds[0])} a ${P.dataBR(ds[ds.length - 1])}`;
+
+  /* ---------- nomes: efetivo, externos e o que precisa de resolução ---------- */
+  const POSTO_RE = /^(TEN CEL|TC|CEL|MAJ|CAP|[12] ?O? ?TEN|ASP(?: OF)?|SUB ?TEN|ST|[123] ?O? ?SGT|CB|SD)(?: RR)?\b/;
+  const POSTO_DE = (t) => { const m = norm(t).match(POSTO_RE); if (!m) return ""; const p = m[1].replace(/\s+/g, "");
+    return { TC: "TENCEL", ST: "SUBTEN" }[p] || p.replace(/^([123])O?/, "$1"); };
+  const postoUsuario = (u) => norm(u.posto).replace(/\s+/g, "").replace(/^([123])O?/, "$1");
+  const semPosto = (t) => norm(t).replace(POSTO_RE, "").trim();
+  const nomeExt = (t) => EXT.find((x) => norm(x) === norm(t));
+  /* devolve {nome, uid} | {nome, ext:true} | {nome, pend:true} | null (vazio / XXX) */
+  function casar(txt) {
+    const t = String(txt || "").replace(/\s+/g, " ").trim();
+    if (!t || /^X+$/i.test(t) || t === "-" || t === "—") return null;
+    const ap = CFG.apelidos?.[norm(t)];
+    if (ap === "EXT") return { nome: t, ext: true };
+    if (ap) { const u = US.find((x) => x.id === ap); if (u) return { nome: P.nomeMil(u), uid: u.id }; }
+    const direto = US.find((u) => norm(P.nomeMil(u)) === norm(t));
+    if (direto) return { nome: P.nomeMil(direto), uid: direto.id };
+    if (nomeExt(t)) return { nome: nomeExt(t), ext: true };
+    const resto = semPosto(t), restoSemIni = resto.replace(/^([A-Z] )+/, "");
+    let cands = US.filter((u) => { const g = norm(u.guerra); return g && (g === resto || g === restoSemIni || g.replace(/^([A-Z] )+/, "") === restoSemIni); });
+    if (cands.length > 1) { const p = POSTO_DE(t); const c2 = cands.filter((u) => postoUsuario(u) === p); if (c2.length) cands = c2; }
+    if (cands.length === 1) return { nome: P.nomeMil(cands[0]), uid: cands[0].id };
+    return { nome: t, pend: true };
+  }
+
+  /* ---------- leitura (todos) ---------- */
+  async function ver(main, ini) {
+    ini = inicioSemana(ini);
+    const ds = diasDe(ini, 7);
+    const cad = P.podeCadastrar();
+    // quem não cadastra só lê dia publicado (o get falha se não estiver)
+    const docs = await Promise.all(ds.map((d) => P.db.get("escala", d).catch(() => null)));
+    const porDia = Object.fromEntries(ds.map((d, i) => [d, docs[i]]));
+    const visiveis = ds.filter((d) => porDia[d] && (cad || porDia[d].publicada));
+    const pub = ds.filter((d) => porDia[d]?.publicada).length, comDados = ds.filter((d) => porDia[d]).length;
+    main.append(
+      h("div", { class: "row spread" }, h("h2", {}, "Escala de serviço ordinário"),
+        cad ? h("div", { class: "row" },
+          h("a", { class: "btn", href: "#/importar" }, "Importar planilha"),
+          h("a", { class: "btn primary", href: `#/editar/${ini}/7` }, comDados ? "Editar semana" : "Lançar semana")) : null),
+      h("div", { class: "row" },
+        h("a", { class: "btn", href: "#/semana/" + P.isoAdd(ini, -7) }, "‹"),
+        h("b", {}, semanaTxt(ds)),
+        h("a", { class: "btn", href: "#/semana/" + P.isoAdd(ini, 7) }, "›"),
+        ini !== inicioSemana(P.hoje()) ? h("a", { class: "btn ghost", href: "#/" }, "Esta semana") : null,
+        cad && comDados ? h("span", { class: "chip " + (pub === comDados ? "ok" : "warn") }, pub === comDados ? "Publicada" : pub ? `Publicada em ${pub} de ${comDados} dias` : "Rascunho (não publicada)") : null));
+    if (!visiveis.length) main.append(h("section", { class: "panel" }, h("p", { class: "muted" }, cad ? "Nenhum dia lançado nesta semana." : "A escala desta semana ainda não foi publicada.")));
+    else main.append(grade(ds.filter((d) => porDia[d] && (cad || porDia[d].publicada)), porDia));
+    main.append(h("p", { class: "small muted" }, h("span", { style: `background:${VERDE};color:${VERDE_TXT};padding:0 6px;border-radius:4px` }, "Verde"), " = militar de fora do 3º GBM. Seu nome aparece em destaque."));
+    if (cad && comDados && P.isB1()) main.append(h("div", { class: "sticky-actions row" },
+      h("button", { class: "primary", onclick: () => publicar(ds.filter((d) => porDia[d]), porDia) }, pub === comDados ? "Publicar de novo (atualizar)" : "Publicar semana")));
+    main.append(await meusServicos());
+  }
+  function grade(ds, porDia) {
+    const funcoes = [...CFG.funcoes];
+    for (const d of ds) for (const it of porDia[d]?.itens || []) if (!funcoes.some((f) => norm(f) === norm(it.f))) funcoes.push(it.f);
+    const cel = (d, f) => (porDia[d]?.itens || []).find((i) => norm(i.f) === norm(f));
+    return h("section", { class: "panel" }, h("div", { style: "overflow-x:auto" }, h("table", { class: "t", style: "min-width:900px" },
+      h("thead", {}, h("tr", {}, h("th", {}, ""), ds.map((d) => h("th", { style: "text-align:center" }, ddmm(d), h("div", { class: "small muted" }, P.diaSemana(d).slice(0, 3)),
+        porDia[d] && !porDia[d].publicada ? h("div", { class: "small", style: "color:var(--warn)" }, "rascunho") : null)))),
+      h("tbody", {}, funcoes.map((f) => h("tr", {}, h("th", { style: "white-space:nowrap;text-align:left" }, f),
+        ds.map((d) => { const c = cel(d, f), meu = c?.uid === P.me.id;
+          return h("td", { style: "text-align:center;font-size:.9em" + (c?.ext ? `;background:${VERDE};color:${VERDE_TXT}` : "") + (meu ? ";font-weight:700;outline:2px solid var(--brand)" : "") }, c ? c.nome : ""); })))))));
+  }
+  async function meusServicos() {
+    const ls = (await P.db.list("escala", [["membrosPub", "array-contains", P.me.id]]).catch(() => []))
+      .filter((d) => d.id >= P.hoje()).sort((a, b) => (a.id > b.id ? 1 : -1)).slice(0, 10);
+    return h("section", { class: "panel" }, h("h3", {}, "Meus próximos serviços"),
+      !ls.length ? h("p", { class: "muted small" }, "Nenhum serviço seu nas escalas publicadas.") :
+      h("div", { class: "lines" }, ls.map((d) => h("div", { class: "row spread" },
+        h("span", {}, h("b", {}, P.dataBR(d.id)), " · " + P.diaSemana(d.id)),
+        h("span", {}, (d.itens || []).filter((i) => i.uid === P.me.id).map((i) => i.f).join(", "))))));
+  }
+  E.meusServicos = meusServicos;
+
+  /* ---------- grade de edição (lançar, corrigir, conferir importação) ---------- */
+  async function editor(main, ds, importado) {
+    const docs = importado ? {} : Object.fromEntries((await Promise.all(ds.map((d) => P.db.get("escala", d).catch(() => null)))).map((x, i) => [ds[i], x]));
+    const funcoes = importado ? importado.funcoes : [...CFG.funcoes];
+    if (!importado) for (const d of ds) for (const it of docs[d]?.itens || []) if (!funcoes.some((f) => norm(f) === norm(it.f))) funcoes.push(it.f);
+    // estado: [função][dia] → {nome, uid?, ext?, pend?}
+    const M = {};
+    for (const f of funcoes) { M[f] = {}; for (const d of ds) {
+      const it = importado ? importado.mapa[f]?.[d] : (docs[d]?.itens || []).find((i) => norm(i.f) === norm(f));
+      M[f][d] = it ? (it.pend || it.uid || it.ext ? { ...it } : casar(it.nome)) : null;
+    } }
+    const verdes = importado?.verdes || new Set();
+    const dl = h("datalist", { id: "dl-esc" }, [...US.map(P.nomeMil), ...EXT].map((n) => h("option", { value: n })));
+    const estilo = (inp, v) => { inp.style.background = v?.ext ? VERDE : v?.pend ? "var(--warn-bg)" : ""; inp.style.color = v?.ext ? VERDE_TXT : ""; inp.title = v?.pend ? "Nome não reconhecido: resolva ao salvar" : v?.ext ? "De fora do 3º GBM" : ""; };
+    const tb = h("tbody", {}, funcoes.map((f) => h("tr", {}, h("th", { style: "white-space:nowrap;text-align:left" }, f), ds.map((d) => {
+      const inp = h("input", { list: "dl-esc", value: M[f][d]?.nome || "", style: "min-width:150px;font-size:.9em" });
+      estilo(inp, M[f][d]);
+      inp.onchange = () => { M[f][d] = casar(inp.value); if (M[f][d] && !M[f][d].pend) inp.value = M[f][d].nome; estilo(inp, M[f][d]); };
+      return h("td", {}, inp);
+    }))));
+    const salvar = h("button", { class: "primary", onclick: async () => {
+      salvar.disabled = true;
+      try {
+        if (!(await resolverPendentes(M, verdes))) { salvar.disabled = false; return; }
+        const n = await gravar(ds, funcoes, M, docs);
+        P.toast(`${n} dia(s) salvos.`);
+        location.hash = "#/semana/" + inicioSemana(ds[0]);
+      } catch (er) { console.error(er); P.toast("Erro ao salvar: " + er.message, true); salvar.disabled = false; }
+    } }, "Salvar");
+    const pend = () => Object.values(M).flatMap((o) => Object.values(o)).filter((v) => v?.pend).length;
+    main.append(
+      h("div", { class: "row spread" }, h("h2", {}, importado ? "Conferir importação" : "Lançar escala"), h("a", { class: "btn", href: "#/semana/" + inicioSemana(ds[0]) }, "Voltar")),
+      h("p", { class: "small muted" }, `${semanaTxt(ds)}. Escolha o militar da lista ou digite o nome. `,
+        h("span", { style: `background:${VERDE};color:${VERDE_TXT};padding:0 6px;border-radius:4px` }, "Verde"), " = de fora do 3º GBM; ",
+        h("span", { style: "background:var(--warn-bg);padding:0 6px;border-radius:4px" }, "amarelo"), " = nome não reconhecido (ao salvar, você diz quem é). ",
+        h("a", { href: "#/externos" }, "Lista de militares de fora")),
+      pend() ? h("div", { class: "note warn" }, `${pend()} nome(s) não reconhecido(s). Ao salvar, você indica quem é cada um (uma vez só: o site lembra nas próximas importações).`) : "",
+      dl, h("section", { class: "panel" }, h("div", { style: "overflow-x:auto" }, h("table", { class: "t" },
+        h("thead", {}, h("tr", {}, h("th", {}, "Função"), ds.map((d) => h("th", {}, ddmm(d) + " " + P.diaSemana(d).slice(0, 3))))), tb))),
+      h("div", { class: "sticky-actions row" }, salvar));
+  }
+
+  // nomes não reconhecidos: quem é do efetivo ou é de fora (fica lembrado em config/escala.apelidos)
+  async function resolverPendentes(M, verdes) {
+    const nomes = [...new Set(Object.values(M).flatMap((o) => Object.values(o)).filter((v) => v?.pend).map((v) => v.nome))];
+    if (!nomes.length) return true;
+    const opc = (n) => { const s = h("select", {}, h("option", { value: "" }, "— escolha —"), h("option", { value: "EXT" }, "De fora do 3º GBM (externo)"), US.map((u) => h("option", { value: u.id }, P.nomeMil(u))));
+      // sugestão: verde na planilha → externo; senão, o mais parecido do efetivo
+      const r = semPosto(n), sug = verdes.has(norm(n)) ? null : US.find((u) => norm(u.guerra) && (r.includes(norm(u.guerra)) || norm(u.guerra).includes(r)));
+      s.value = sug ? sug.id : verdes.has(norm(n)) ? "EXT" : ""; return s; };
+    const sels = nomes.map((n) => [n, opc(n)]);
+    const r = await P.dialogo("Quem é cada nome?", h("div", { class: "lines", style: "min-width:min(620px,85vw);max-height:60vh;overflow:auto" },
+      h("p", { class: "small muted" }, "Estes nomes não bateram com o efetivo. Indique o militar do 3º GBM ou marque como de fora. O site lembra a escolha."),
+      sels.map(([n, s]) => h("div", { class: "gf" }, h("b", {}, n), s))), [["Cancelar", null], ["Confirmar", "ok", "primary"]]);
+    if (r !== "ok") return false;
+    if (sels.some(([, s]) => !s.value)) { P.toast("Indique quem é cada nome (ou marque como de fora).", true); return false; }
+    const apelidos = { ...(CFG.apelidos || {}) }, novosExt = [];
+    for (const [n, s] of sels) { apelidos[norm(n)] = s.value; if (s.value === "EXT" && !nomeExt(n)) novosExt.push(n); }
+    await P.db.set("config", "escala", { apelidos }, true); CFG.apelidos = apelidos;
+    if (novosExt.length) await acrescentarExternos(novosExt);
+    for (const o of Object.values(M)) for (const d of Object.keys(o)) if (o[d]?.pend) o[d] = casar(o[d].nome);
+    return true;
+  }
+  async function acrescentarExternos(nomes) {
+    const atual = (await P.db.get("config", "externosEscala").catch(() => null))?.lista || [];
+    const lista = [...new Set([...atual, ...nomes.map((n) => n.replace(/\s+/g, " ").trim())])].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    await P.db.set("config", "externosEscala", { lista }); EXT = lista;
+  }
+  async function gravar(ds, funcoes, M, docs) {
+    const novosExt = [...new Set(Object.values(M).flatMap((o) => Object.values(o)).filter((v) => v?.ext && !nomeExt(v.nome)).map((v) => v.nome))];
+    if (novosExt.length) await acrescentarExternos(novosExt);
+    if (!CFG.funcoes || funcoes.some((f) => !CFG.funcoes.some((g) => norm(g) === norm(f)))) {
+      const fs = [...CFG.funcoes]; for (const f of funcoes) if (!fs.some((g) => norm(g) === norm(f))) fs.push(f);
+      await P.db.set("config", "escala", { funcoes: fs }, true); CFG.funcoes = fs;
+    }
+    let n = 0;
+    for (const d of ds) {
+      const itens = funcoes.map((f) => M[f][d] && { f, nome: M[f][d].nome, ...(M[f][d].uid ? { uid: M[f][d].uid } : {}), ...(M[f][d].ext ? { ext: true } : {}) }).filter(Boolean);
+      const ant = docs[d] || (await P.db.get("escala", d).catch(() => null));
+      if (!itens.length && !ant) continue;
+      const membros = [...new Set(itens.map((i) => i.uid).filter(Boolean))];
+      const publicada = !!ant?.publicada;
+      await P.db.set("escala", d, { data: d, itens, membros, publicada, membrosPub: publicada ? membros : [], atualizadoEm: P.agora(), atualizadoPor: P.me.id, atualizadoPorNome: P.nomeMil(P.me) });
+      if (publicada && P.isB1()) await sincronizarLivro(d, itens);
+      n++;
+    }
+    return n;
+  }
+
+  /* ---------- publicar: efetivo vê, livro recebe Of de Dia e Adjunto, comunicado opcional ---------- */
+  async function publicar(ds, porDia) {
+    const aviso = h("input", { type: "checkbox", checked: !ds.every((d) => porDia[d]?.publicada) });
+    const r = await P.dialogo("Publicar escala", h("div", { class: "lines" },
+      h("p", {}, `Publicar a escala de ${semanaTxt(ds)}? O efetivo passa a ver a escala, e no Livro de Partes o CMD DE SOS vira o Oficial de Dia e o ADJ/FISCAL o Adjunto de cada dia (o Auxiliar continua em "Designar serviço"; dias com parte já fechada não mudam).`),
+      h("label", { class: "ck" }, aviso, "Avisar o efetivo (comunicado nas Notificações)")), [["Cancelar", null], ["Publicar", "ok", "primary"]]);
+    if (r !== "ok") return;
+    const problemas = [];
+    try {
+      for (const d of ds) {
+        const doc = porDia[d];
+        await P.db.update("escala", d, { publicada: true, membrosPub: doc.membros || [], publicadaEm: P.agora(), publicadaPorNome: P.nomeMil(P.me) });
+        problemas.push(...(await sincronizarLivro(d, doc.itens || [])));
+      }
+      if (aviso.checked) {
+        const dest = US.map((u) => u.id);
+        await P.db.add("notificacoes", { tipo: "comunicado", titulo: `Escala de serviço publicada: ${ddmm(ds[0])} a ${ddmm(ds[ds.length - 1])}`,
+          texto: `A escala de serviço ordinário de ${semanaTxt(ds)} está publicada no portal, na aba Escala. Confira os seus serviços.`,
+          alvoTexto: "Todo o efetivo", destinatarios: dest, leituras: {}, criadoEm: P.agora(), criadoPor: P.me.id, criadoPorNome: P.nomeMil(P.me) });
+      }
+      if (problemas.length) await P.dialogo("Publicada, com avisos", h("div", { class: "lines" }, h("p", {}, "A escala foi publicada. No Livro de Partes:"),
+        h("ul", {}, problemas.map((p) => h("li", {}, p)))), [["Ok", "ok", "primary"]]);
+      else P.toast("Escala publicada.");
+      rota(P.$("#main"));
+    } catch (er) { console.error(er); P.toast("Erro ao publicar: " + er.message, true); }
+  }
+  // grava Of de Dia (CMD DE SOS) e Adjunto (ADJ/FISCAL) em servico/{dia}; não mexe em parte já fechada
+  async function sincronizarLivro(d, itens) {
+    const avisos = [];
+    const of = itens.find((i) => ehCmd(i.f)), adj = itens.find((i) => ehAdj(i.f));
+    const parte = await P.db.get("partes", d).catch(() => null);
+    if (parte && parte.status && parte.status !== "aberta") return [`${P.dataBR(d)}: a parte já está em "${parte.status}", designação não alterada.`];
+    const sv = (await P.db.get("servico", d).catch(() => null)) || {};
+    const pessoa = (i) => (i?.uid ? { uid: i.uid, nome: i.nome } : null);
+    const doc = { data: d, ofDia: pessoa(of) || sv.ofDia || null, adjunto: pessoa(adj) || sv.adjunto || null, auxiliar: sv.auxiliar || null };
+    if (of && !of.uid) avisos.push(`${P.dataBR(d)}: CMD DE SOS (${of.nome}) sem login no portal; designe o Oficial de Dia em "Designar serviço".`);
+    if (adj && !adj.uid) avisos.push(`${P.dataBR(d)}: ADJ/FISCAL (${adj.nome}) sem login no portal; designe o Adjunto em "Designar serviço".`);
+    const mudou = doc.ofDia?.uid !== sv.ofDia?.uid || doc.adjunto?.uid !== sv.adjunto?.uid;
+    if (!mudou) return avisos;
+    doc.membros = [doc.ofDia?.uid, doc.adjunto?.uid, doc.auxiliar?.uid].filter(Boolean);
+    doc.atualizadoEm = P.agora(); doc.atualizadoPor = P.me.id;
+    if (!sv.numero && doc.ofDia) doc.numero = await P.db.proximoNumero(+d.slice(0, 4));
+    await P.db.set("servico", d, doc, true);
+    return avisos;
+  }
+
+  /* ---------- importar a planilha (xlsx, xls ou csv) ---------- */
+  async function importar(main) {
+    const arq = h("input", { type: "file", accept: ".xlsx,.xls,.csv" });
+    const msg = h("div", {});
+    main.append(h("div", { class: "row spread" }, h("h2", {}, "Importar planilha da escala"), h("a", { class: "btn", href: "#/" }, "Voltar")),
+      h("section", { class: "panel" }, h("div", { class: "lines" },
+        h("p", { class: "small muted" }, "Use a planilha da escala ordinária como está: as funções na primeira coluna e as datas (dd/mm/aaaa) numa linha, uma coluna por dia. \"XXX\" fica vazio. Nomes pintados de verde são sugeridos como de fora do 3º GBM. Depois de ler, você confere tudo na grade antes de salvar."),
+        h("label", { class: "f" }, "Arquivo (Excel ou CSV)", arq), msg)));
+    arq.onchange = async () => {
+      const f = arq.files[0]; if (!f) return;
+      msg.replaceChildren(h("p", { class: "muted" }, "Lendo…"));
+      try {
+        const linhas = await lerPlanilha(f);
+        const imp = interpretar(linhas);
+        main.replaceChildren(); await editor(main, imp.dias, imp);
+      } catch (er) { console.error(er); msg.replaceChildren(h("div", { class: "note warn" }, er.message)); }
+    };
+  }
+  // devolve linhas: [[{v: texto|Date, verde: bool}]]
+  async function lerPlanilha(f) {
+    if (/\.csv$/i.test(f.name)) {
+      const txt = new TextDecoder().decode(await P.lerArquivo(f)).replace(/^﻿/, "");
+      const sep = (txt.split("\n")[0].match(/;/g) || []).length >= (txt.split("\n")[0].match(/,/g) || []).length ? ";" : ",";
+      return txt.split(/\r?\n/).map((l) => l.split(sep).map((c) => ({ v: c.replace(/^"|"$/g, "").trim() })));
+    }
+    await P.load(P.ROOT + "assets/vendor/xlsx.full.min.js");
+    const wb = XLSX.read(await P.lerArquivo(f), { type: "array", cellStyles: true });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const rg = XLSX.utils.decode_range(ws["!ref"]);
+    const out = [];
+    for (let r = rg.s.r; r <= rg.e.r; r++) {
+      const linha = [];
+      for (let c = rg.s.c; c <= rg.e.c; c++) {
+        const cell = ws[XLSX.utils.encode_cell({ r, c })];
+        const cor = cell?.s?.fgColor?.rgb || cell?.s?.bgColor?.rgb || "";
+        let v = cell ? String(cell.w ?? cell.v ?? "").trim() : "";
+        // data: pelo número de série (sem fuso horário)
+        if (cell?.t === "n" && cell.z && XLSX.SSF.is_date(cell.z)) { const k = XLSX.SSF.parse_date_code(cell.v); v = `${P.pad(k.d)}/${P.pad(k.m)}/${k.y}`; }
+        linha.push({ v, verde: verdeRGB(cor) });
+      }
+      out.push(linha);
+    }
+    return out;
+  }
+  const verdeRGB = (rgb) => { const m = String(rgb).slice(-6).match(/^([0-9A-F]{2})([0-9A-F]{2})([0-9A-F]{2})$/i); if (!m) return false;
+    const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16)); return g > 150 && g > r + 40 && g > b + 40; };
+  const paraISO = (v) => {
+    if (v instanceof Date) return `${v.getFullYear()}-${P.pad(v.getMonth() + 1)}-${P.pad(v.getDate())}`;
+    const m = String(v).match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+    if (!m) return null;
+    const y = m[3].length === 2 ? "20" + m[3] : m[3];
+    return `${y}-${P.pad(+m[2])}-${P.pad(+m[1])}`;
+  };
+  function interpretar(linhas) {
+    // linha das datas: a primeira com 3 ou mais datas
+    const iDatas = linhas.findIndex((l) => l.filter((c) => paraISO(c.v)).length >= 3);
+    if (iDatas < 0) throw new Error("Não encontrei a linha das datas (dd/mm/aaaa) na planilha.");
+    const cols = linhas[iDatas].map((c, j) => [j, paraISO(c.v)]).filter(([, d]) => d);
+    const colFunc = Math.max(0, cols[0][0] - 1);
+    const dias = cols.map(([, d]) => d);
+    const funcoes = [], mapa = {}, verdes = new Set();
+    const SEMANA = /^(SEG|TER|QUA|QUI|SEX|SAB|DOM)/;
+    for (const l of linhas.slice(iDatas + 1)) {
+      const f = String(l[colFunc]?.v || "").replace(/\s+/g, " ").trim();
+      const temNome = cols.some(([j]) => String(l[j]?.v || "").trim());
+      if (!temNome) continue;
+      if (!f && cols.every(([j]) => SEMANA.test(norm(l[j]?.v)))) continue; // linha dos dias da semana
+      if (!f) continue;
+      const fn = CFG.funcoes.find((g) => norm(g) === norm(f)) || f;
+      funcoes.push(fn); mapa[fn] = {};
+      for (const [j, d] of cols) {
+        const c = l[j] || {};
+        const v = casar(c.v instanceof Date ? "" : c.v);
+        // pintado de verde e fora do efetivo: entra como externo (vai para a lista ao salvar)
+        if (v && c.verde) { verdes.add(norm(v.nome)); if (v.pend) { delete v.pend; v.ext = true; } }
+        mapa[fn][d] = v;
+      }
+    }
+    if (!funcoes.length) throw new Error("Não encontrei as funções (primeira coluna) abaixo da linha das datas.");
+    return { dias, funcoes, mapa, verdes };
+  }
+
+  /* ---------- lista de externos ---------- */
+  async function telaExternos(main) {
+    const ta = h("textarea", { rows: Math.max(8, EXT.length + 3) }); ta.value = EXT.join("\n");
+    main.append(h("div", { class: "row spread" }, h("h2", {}, "Militares de fora do 3º GBM"), h("a", { class: "btn", href: "#/" }, "Voltar")),
+      h("section", { class: "panel" }, h("p", { class: "small muted" }, "Um por linha, como aparece na escala (ex.: 2º SGT FULANO). Aparecem em verde e não recebem avisos do portal. " + (P.isAdmin() ? "" : "Você pode acrescentar; só o Comando remove nomes.")),
+        h("label", { class: "f" }, "Externos", ta),
+        h("div", { class: "row" }, h("button", { class: "primary", onclick: async () => {
+          try {
+            const atual = (await P.db.get("config", "externosEscala").catch(() => null))?.lista || [];
+            const lista = [...new Set(ta.value.split("\n").map((n) => n.replace(/\s+/g, " ").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+            if (!P.isAdmin() && atual.some((n) => !lista.includes(n))) throw new Error("Só o Comando remove nomes da lista.");
+            await P.db.set("config", "externosEscala", { lista }); EXT = lista; P.toast("Lista salva."); history.back();
+          } catch (e) { P.toast(e.message, true); }
+        } }, "Salvar lista"))));
+  }
+})();
