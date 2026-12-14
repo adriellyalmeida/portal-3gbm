@@ -42,6 +42,7 @@ Guia para o Claude trabalhar neste repositório. Responda em português.
 
 ## Providências (`assets/providencias.js`, `PV`)
 - Tipos: Ciente, Despacho, Memorando, Cópia autêntica. Campos: `id`, `tipo`, `porUid`, `porAdmin`, `data`, `numero`, `situacao` (Pendente | Concluída; Ciente não fica pendente), `destino`, `descricao`, `por` (Ciente), `assunto`/`prazo`/`acerca` (Memorando), `letra`/`texto` (Cópia).
+- Cabeçalho dos documentos: brasões do CBMPA e da Defesa Civil à esquerda, texto ao centro e brasão do 3º GBM (`img/3gbm.png`) à direita. Memorando digital: uma via só (ciente pelo portal, impresso se houver `ctx.cienteEm`) e, na mesma folha, a justificativa com linhas, local/data e assinatura do militar. Ao trocar imagens de `img/`, suba o `?v=` delas (referências em core.js, livro-pdf.js, providencias.js, index.html e manifest).
 - Memorando e Cópia autêntica geram PDF no modelo do 3º GBM com os dados da parte e do item, numerados por ano em `config/numMemorando` e `config/numCopia` (próximo nº ajustável em Configurações). Emitente, destinatário padrão da cópia e rodapé ficam em `config/livro` (`docEmitente`, `copiaDestino`, `docRodape`), preenchidos na tela Configurações do site, nunca no repositório.
 - No livro digital: `partes.providencias` = {idDoItem: [providências]}, só a administração edita; o ciente continua em `cientes`. Quem está na parte vê os dois.
 - A classificação e os padrões do livro ficam em `assets/livro-comum.js` (`LC`), usado pelos dois módulos. O Banco de dados do livro também mostra esses lançamentos ("livro físico").

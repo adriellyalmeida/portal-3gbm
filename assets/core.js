@@ -295,7 +295,7 @@
     const who = P.h("div", { class: "who" });
     document.body.append(
       P.h("header", { class: "band" }, P.h("div", { class: "in" },
-        P.h("a", { class: "mark", href: ROOT }, P.h("img", { src: ROOT + "img/3gbm.png", alt: "" }),
+        P.h("a", { class: "mark", href: ROOT }, P.h("img", { src: ROOT + "img/3gbm.png?v=2", alt: "" }),
           P.h("div", { class: "mark-t" }, P.h("b", {}, titulo), P.h("span", {}, sub || "3º Grupamento Bombeiro Militar · CBMPA"))),
         who)),
       P.h("nav", { class: "navbar" }, P.h("div", { class: "in tabs", id: "nav" },

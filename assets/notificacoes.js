@@ -227,7 +227,7 @@
           catch (er) { P.toast("Erro: " + er.message, true); }
         } }, "Dar ciente (recebi o memorando)")));
       else {
-        main.append(h("div", { class: "row" }, h("button", { onclick: () => PV.gerar(n.prov, n.ctx, { leitura: true }) }, "Baixar memorando (PDF)")));
+        main.append(h("div", { class: "row" }, h("button", { onclick: () => PV.gerar(n.prov, { ...n.ctx, cienteEm: n.cienteEm }, { leitura: true }) }, "Baixar memorando (PDF)")));
         main.append(n.resposta ? resposta(n) : formResposta(n, recarregar));
       }
     } else if (n.resposta) main.append(resposta(n));

@@ -12,7 +12,7 @@
   }
   let logosP = null;
   function logos() {
-    return (logosP ||= Promise.all(["img/cbmpa.png", "img/3gbm.png"].map((u) =>
+    return (logosP ||= Promise.all(["img/cbmpa.png", "img/3gbm.png?v=2"].map((u) =>
       fetch(R + u).then((r) => r.blob()).then((b) => new Promise((res) => {
         const fr = new FileReader();
         fr.onload = () => { const im = new Image(); im.onload = () => res({ d: fr.result, w: im.width, h: im.height }); im.onerror = () => res(null); im.src = fr.result; };
