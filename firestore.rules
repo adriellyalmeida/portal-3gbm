@@ -74,8 +74,11 @@ service cloud.firestore {
     // alterações lançadas à mão pelo aux. administrativo (módulo Alterações); o Of de Dia da parte lê as suas
     match /alteracoes/{id} {
       allow read: if auxAdm() || (ativo() && resource.data.get('ofDiaUid', '') == request.auth.uid);
-      allow create, update: if auxAdm();
-      allow delete: if admin() || (auxAdm() && resource.data.criadoPor == request.auth.uid);
+      // o aux. administrativo lança e corrige até o despacho da administração (despachado == true); só a administração exclui
+      allow create: if admin() || (auxAdm() && request.resource.data.get('despachado', false) == false);
+      allow update: if admin() || (auxAdm() && resource.data.get('despachado', false) == false
+        && request.resource.data.get('despachado', false) == false);
+      allow delete: if admin();
     }
 
     // arquivos (anexos e PDFs), guardados em pedaços na subcoleção c

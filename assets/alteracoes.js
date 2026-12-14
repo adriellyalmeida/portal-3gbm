@@ -33,6 +33,8 @@
     const a = id ? await P.db.get("alteracoes", id)
       : { data: ultimo.data || P.hoje(), numeroParte: ultimo.numeroParte || "", ofDia: ultimo.ofDia || "", letra: ultimo.letra || "", tipo: "livre", dados: {}, providencias: [] };
     if (!a) return main.append(h("div", { class: "note warn" }, "Alteração não encontrada."), h("a", { class: "btn", href: "#" }, "Voltar"));
+    // depois do despacho da administração, o aux. administrativo só consulta
+    const travada = !P.isAdmin() && !!a.despachado;
     const data = h("input", { type: "date", value: a.data, required: true });
     const num = h("input", { inputmode: "numeric", value: a.numeroParte || "", placeholder: "Ex.: 319" });
     const of = h("input", { list: "dl-of", value: a.ofDia || "", placeholder: "Posto, quadro e nome" });
@@ -61,6 +63,9 @@
         texto: LivroPDF.textoParticipacao(atual()).trim(), cat: a.cat, vtrs: a.vtrs, mils: a.mils,
         providencias: provs, atualizadoEm: P.agora(), atualizadoPor: P.me.id, atualizadoPorNome: P.nomeMil(P.me) };
       const u = LC.acharUsuario(o.ofDia); o.ofDiaUid = u ? u.id : "";
+      o.despachado = provs.some((p) => p.porAdmin);
+      if (o.despachado && !a.despachoEm) Object.assign(o, { despachoEm: P.agora(), despachoPor: P.me.id, despachoPorNome: P.nomeMil(P.me) });
+      if (!o.despachado) Object.assign(o, { despachoEm: P.DEL, despachoPor: P.DEL, despachoPorNome: P.DEL });
       cl.guardar(o);
       return o;
     };
@@ -69,9 +74,9 @@
       if (!o.data) throw new Error("Informe a data da parte.");
       if (!o.texto) throw new Error("Preencha a alteração.");
       for (const k of ["cat", "vtrs", "mils"]) if (o[k] === undefined) o[k] = P.DEL;
-      if (id) await P.db.update("alteracoes", id, o);
+      if (id) { await P.db.update("alteracoes", id, o); for (const k of Object.keys(o)) if (o[k] === P.DEL) delete a[k]; else a[k] = o[k]; }
       else {
-        for (const k of ["cat", "vtrs", "mils"]) if (o[k] === P.DEL) delete o[k];
+        for (const k of Object.keys(o)) if (o[k] === P.DEL) delete o[k];
         const r = await P.db.add("alteracoes", { ...o, criadoEm: P.agora(), criadoPor: P.me.id, criadoPorNome: P.nomeMil(P.me) });
         id = r?.id || r; Object.assign(a, { criadoPor: P.me.id });
         history.replaceState(null, "", "#/editar/" + id);
@@ -80,7 +85,7 @@
       return o;
     };
     const ctx = () => { const o = montar(); return { data: o.data, numeroParte: o.numeroParte, ofDia: o.ofDia, letra: o.letra, texto: o.texto }; };
-    const boxProv = PV.editor(provs, ctx, { persistir: gravar });
+    const boxProv = PV.editor(provs, ctx, { persistir: gravar, leitura: travada });
     const salvar = async (outra) => {
       try {
         await gravar();
@@ -88,8 +93,10 @@
         if (outra) location.hash = "#/nova"; else location.hash = "#/";
       } catch (er) { console.error(er); P.toast(er.message.startsWith("Informe") || er.message.startsWith("Preencha") ? er.message : "Erro ao salvar: " + er.message, true); }
     };
-    main.append(...[
-      h("div", { class: "row spread" }, h("h2", {}, id ? "Editar alteração" : "Lançar alteração"), h("a", { class: "btn", href: "#" }, "Voltar")),
+    const aviso = travada ? h("div", { class: "note" }, h("b", {}, "Despachada pela administração"), a.despachoPorNome ? ` (${a.despachoPorNome}, ${P.horaBR(a.despachoEm)})` : "",
+        ". Só consulta: daqui em diante, só a administração muda este lançamento.")
+      : !P.isAdmin() && id ? h("p", { class: "small muted" }, "Você pode corrigir este lançamento até o despacho da administração.") : null;
+    const corpo = h("fieldset", { style: "border:0;padding:0;margin:0;min-width:0;display:flex;flex-direction:column;gap:18px", disabled: travada },
       h("section", { class: "panel" }, h("h3", {}, "Parte"),
         h("div", { class: "gf" }, h("label", { class: "f" }, "Data da parte", data), h("label", { class: "f" }, "Nº da parte", num),
           h("label", { class: "f" }, "Oficial de Dia", of), h("label", { class: "f" }, "Letra do item", letra))),
@@ -98,19 +105,23 @@
         botoes, caixa,
         h("h3", {}, "Como fica no livro"), prev,
         h("div", { class: "note small" }, h("b", {}, "Classificação para os filtros "), h("span", { class: "muted" }, "(preenchida sozinha a partir do texto; corrija se precisar)"),
-          h("div", { class: "gf", style: "margin-top:10px;align-items:start" }, cl.campos))),
+          h("div", { class: "gf", style: "margin-top:10px;align-items:start" }, cl.campos))));
+    main.append(...[
+      h("div", { class: "row spread" }, h("h2", {}, !id ? "Lançar alteração" : travada ? "Alteração" : "Editar alteração"), h("a", { class: "btn", href: "#" }, "Voltar")),
+      aviso, corpo,
       h("section", { class: "panel" }, h("h3", {}, "Providências"),
         h("p", { class: "small muted" }, "Ciente, despacho, memorando ou cópia autêntica. O memorando e a cópia autêntica saem prontos em PDF com os dados desta alteração e a numeração do ano."),
         boxProv),
       a.criadoPorNome ? h("p", { class: "small muted" }, `Lançada por ${a.criadoPorNome} em ${P.horaBR(a.criadoEm)}` + (a.atualizadoPorNome ? ` · última alteração por ${a.atualizadoPorNome} em ${P.horaBR(a.atualizadoEm)}` : "")) : null,
-      h("div", { class: "sticky-actions row" },
+      travada ? null : h("div", { class: "sticky-actions row" },
         h("button", { class: "primary", onclick: () => salvar(false) }, "Salvar"),
         h("button", { onclick: () => salvar(true) }, "Salvar e lançar outra da mesma parte"),
-        id && (P.isAdmin() || a.criadoPor === P.me.id) ? h("button", { class: "ghost danger", onclick: async () => {
+        id && P.isAdmin() ? h("button", { class: "ghost danger", onclick: async () => {
           if (!confirm("Excluir esta alteração?")) return;
           await P.db.del("alteracoes", id); P.toast("Excluída."); location.hash = "#/";
         } }, "Excluir") : null)].filter(Boolean));
     desenhar();
+    if (travada) document.activeElement?.blur();
   }
   const proxLetra = (l) => (/^[a-y]$/i.test(l) ? String.fromCharCode(l.charCodeAt(0) + 1) : "");
 
@@ -123,7 +134,7 @@
     const fVtr = h("select", {}, h("option", { value: "" }, "Todas"));
     const fMil = h("input", { list: "dl-mil", placeholder: "Nome de guerra", value: F.mil });
     const fTxt = h("input", { type: "search", placeholder: "Palavra no texto", value: F.txt });
-    const fProv = h("select", {}, [["", "Todas"], ["sem", "Sem providência"], ["pendente", "Com providência pendente"], ...PROV.map((p) => [p, p])].map(([v, t]) => h("option", { value: v }, t)));
+    const fProv = h("select", {}, [["", "Todas"], ["aguardando", "Aguardando despacho"], ["despachada", "Despachadas"], ["sem", "Sem providência"], ["pendente", "Com providência pendente"], ...PROV.map((p) => [p, p])].map(([v, t]) => h("option", { value: v }, t)));
     fTipo.value = F.tipo; fProv.value = F.prov;
     const res = h("div", { class: "lines" });
     let linhas = [];
@@ -154,7 +165,7 @@
         const ps = l.providencias || [];
         return (!F.tipo || l.k.cat === F.tipo) && (!F.vtr || l.k.vtrs.includes(F.vtr))
           && (!m || semAcento(l.k.mils.join(" ") + " " + l.texto).includes(m)) && (!t || semAcento(l.texto).includes(t))
-          && (!F.prov || (F.prov === "sem" ? !ps.length : F.prov === "pendente" ? ps.some((p) => p.tipo !== "Ciente" && p.situacao !== "Concluída") : ps.some((p) => p.tipo === F.prov)));
+          && (!F.prov || (F.prov === "aguardando" ? !l.despachado : F.prov === "despachada" ? !!l.despachado : F.prov === "sem" ? !ps.length : F.prov === "pendente" ? ps.some((p) => p.tipo !== "Ciente" && p.situacao !== "Concluída") : ps.some((p) => p.tipo === F.prov)));
       });
     }
     function mostrar() {
@@ -162,6 +173,7 @@
       const cont = (f) => { const m = new Map(); ls.forEach((l) => [].concat(f(l)).forEach((k) => k && m.set(k, (m.get(k) || 0) + 1))); return [...m].sort((a, b) => b[1] - a[1]); };
       const resumo = (titulo, pares, sel) => h("div", { class: "row", style: "gap:6px" }, h("span", { class: "small muted", style: "min-width:100px" }, titulo),
         pares.slice(0, 12).map(([k, n]) => h("button", { class: "chip", style: "border:0;cursor:pointer", onclick: () => { sel.value = k; mostrar(); } }, `${k} · ${n}`)));
+      const aguard = ls.filter((l) => !l.despachado).length;
       const pend = ls.filter((l) => (l.providencias || []).some((p) => p.tipo !== "Ciente" && p.situacao !== "Concluída")).length;
       const tb = h("tbody", {}, ls.map((l) => h("tr", { style: "cursor:pointer", onclick: (ev) => { if (!ev.target.closest("a")) location.hash = "#/editar/" + l.id; } },
         h("td", { style: "white-space:nowrap" }, h("a", { href: "#/editar/" + l.id }, P.dataBR(l.data)), h("div", { class: "small muted mono" }, l.numeroParte ? "nº " + l.numeroParte : "")),
@@ -169,9 +181,10 @@
         h("td", { class: "small", style: "white-space:nowrap" }, l.k.vtrs.join(", ")),
         h("td", { class: "small" }, l.k.mils.join("; ")),
         h("td", { class: "small", style: "white-space:pre-wrap;min-width:240px" }, l.texto),
-        h("td", {}, h("div", { class: "row", style: "gap:4px" }, (l.providencias || []).length ? PV.chips(l.providencias) : h("span", { class: "small muted" }, "—"))))));
+        h("td", {}, h("div", { class: "row", style: "gap:4px" }, l.despachado ? null : h("span", { class: "chip warn" }, "Aguardando despacho"),
+          (l.providencias || []).length ? PV.chips(l.providencias) : null)))));
       res.replaceChildren(h("section", { class: "panel" },
-        h("div", { class: "row spread" }, h("h3", {}, `${ls.length} alteração(ões)` + (pend ? ` · ${pend} com providência pendente` : "")),
+        h("div", { class: "row spread" }, h("h3", {}, `${ls.length} alteração(ões)` + (aguard ? ` · ${aguard} aguardando despacho` : "") + (pend ? ` · ${pend} com providência pendente` : "")),
           h("div", { class: "row" },
             h("button", { onclick: () => { fTipo.value = fVtr.value = fProv.value = ""; fMil.value = fTxt.value = ""; mostrar(); } }, "Limpar filtros"),
             h("button", { onclick: () => exportar(ls) }, "Exportar planilha (CSV)"))),
