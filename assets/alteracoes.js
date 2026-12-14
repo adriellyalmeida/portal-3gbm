@@ -24,6 +24,7 @@
     const hs = location.hash.replace(/^#\/?/, "").split("/");
     if (hs[0] === "nova") return form(main, null);
     if (hs[0] === "editar" && hs[1]) return form(main, hs[1]);
+    if (hs[0] === "oficiais") return telaOficiais(main);
     return lista(main);
   }
 
@@ -31,14 +32,42 @@
   let ultimo = {}; // data, nº e Of de Dia do último lançamento, para lançar vários itens da mesma parte
   async function form(main, id) {
     const a = id ? await P.db.get("alteracoes", id)
-      : { data: ultimo.data || P.hoje(), numeroParte: ultimo.numeroParte || "", ofDia: ultimo.ofDia || "", letra: ultimo.letra || "", tipo: "livre", dados: {}, providencias: [] };
+      : { data: ultimo.data || P.hoje(), numeroParte: ultimo.numeroParte || "", ofDia: ultimo.ofDia || "", letra: "", tipo: "livre", dados: {}, providencias: [] };
     if (!a) return main.append(h("div", { class: "note warn" }, "Alteração não encontrada."), h("a", { class: "btn", href: "#" }, "Voltar"));
     // depois do despacho da administração, o aux. administrativo só consulta
     const travada = !P.isAdmin() && !!a.despachado;
     const data = h("input", { type: "date", value: a.data, required: true });
     const num = h("input", { inputmode: "numeric", value: a.numeroParte || "", placeholder: "Ex.: 319" });
-    const of = h("input", { list: "dl-of", value: a.ofDia || "", placeholder: "Posto, quadro e nome" });
-    const letra = h("input", { value: a.letra || "", maxlength: 3, placeholder: "Ex.: a", style: "max-width:90px" });
+    // Oficial de Dia: lista própria (os oficiais são de fora do efetivo)
+    const ofs = await oficiais();
+    const of = h("select", {});
+    const opcoesOf = (sel) => {
+      const nomes = [...ofs]; if (sel && !nomes.includes(sel)) nomes.unshift(sel);
+      of.replaceChildren(h("option", { value: "" }, "— escolha —"), ...nomes.map((n) => h("option", { value: n, selected: n === sel }, n)),
+        travada ? null : h("option", { value: "+" }, "+ Acrescentar à lista…"));
+      of.value = sel || "";
+    };
+    opcoesOf(a.ofDia || "");
+    let ofAnt = of.value;
+    of.onchange = async () => {
+      if (of.value !== "+") return (ofAnt = of.value);
+      const n = (prompt("Posto, quadro e nome do Oficial de Dia (ex.: 1º TEN QOBM Fulano):") || "").replace(/\s+/g, " ").trim();
+      if (!n) return (of.value = ofAnt);
+      try { if (!ofs.includes(n)) await acrescentarOficial(n); } catch (e) { P.toast("Erro ao salvar a lista: " + e.message, true); }
+      opcoesOf(n); ofAnt = n;
+    };
+    // letra do item: a próxima da mesma parte (data), em ordem crescente; pode ser trocada à mão
+    const letra = h("input", { value: a.letra || "", maxlength: 3, placeholder: "a", style: "max-width:90px" });
+    let letraManual = !!id;
+    letra.oninput = () => (letraManual = !!letra.value.trim());
+    const sugerirLetra = async () => {
+      if (letraManual || !data.value) return;
+      const doDia = await P.db.list("alteracoes", [["data", "==", data.value]]).catch(() => []);
+      const usadas = doDia.map((x) => String(x.letra || "").trim().toLowerCase()).filter((l) => /^[a-z]$/.test(l));
+      if (!letraManual) letra.value = usadas.length ? proxLetra(usadas.sort().pop()) : "a";
+    };
+    data.addEventListener("change", sugerirLetra);
+    sugerirLetra();
     // modelo (igual ao livro digital); lançamentos antigos só têm texto → texto livre
     let tipo = a.tipo || "livre", d = a.dados ? { ...a.dados } : { texto: a.texto || "" };
     const atual = () => ({ tipo, dados: d });
@@ -84,7 +113,7 @@
         id = r?.id || r; Object.assign(a, { criadoPor: P.me.id });
         history.replaceState(null, "", "#/editar/" + id);
       }
-      ultimo = { data: o.data, numeroParte: o.numeroParte, ofDia: o.ofDia, letra: proxLetra(o.letra) };
+      ultimo = { data: o.data, numeroParte: o.numeroParte, ofDia: o.ofDia };
       return o;
     };
     const ctx = () => { const o = montar(); return { data: o.data, numeroParte: o.numeroParte, ofDia: o.ofDia, letra: o.letra, texto: o.texto }; };
@@ -103,7 +132,9 @@
     const corpo = h("fieldset", { style: "border:0;padding:0;margin:0;min-width:0;display:flex;flex-direction:column;gap:18px", disabled: travada },
       h("section", { class: "panel" }, h("h3", {}, "Parte"),
         h("div", { class: "gf" }, h("label", { class: "f" }, "Data da parte", data), h("label", { class: "f" }, "Nº da parte", num),
-          h("label", { class: "f" }, "Oficial de Dia", of), h("label", { class: "f" }, "Letra do item", letra))),
+          h("label", { class: "f" }, h("span", {}, "Oficial de Dia ", h("a", { href: "#/oficiais", class: "small" }, "(lista)")), of),
+          h("label", { class: "f" }, "Letra do item", letra)),
+        h("p", { class: "small muted" }, "A letra segue sozinha a ordem dos itens já lançados na mesma parte (mesma data); troque se precisar.")),
       h("section", { class: "panel" }, h("h3", {}, "VII – Participação"),
         h("p", { class: "small muted" }, "Escolha o modelo (igual ao do livro) e preencha os campos; o texto padrão é montado sozinho. Para outros casos, use \"Texto livre\" e copie o item do livro. \"Participo a V.Sª que:\" não precisa ser copiado."),
         botoes, caixa,
@@ -128,6 +159,40 @@
     if (travada) document.activeElement?.blur();
   }
   const proxLetra = (l) => (/^[a-y]$/i.test(l) ? String.fromCharCode(l.charCodeAt(0) + 1) : "");
+
+  /* ---------- lista de Oficiais de Dia (config/oficiaisDia) ---------- */
+  let OFS = null;
+  const ordenar = (l) => [...new Set(l.map((n) => n.replace(/\s+/g, " ").trim()).filter(Boolean))].sort((x, y) => x.localeCompare(y, "pt-BR"));
+  async function oficiais() {
+    if (!OFS) OFS = ((await P.db.get("config", "oficiaisDia").catch(() => null))?.lista || []).slice();
+    return OFS;
+  }
+  async function acrescentarOficial(n) {
+    const atual = ((await P.db.get("config", "oficiaisDia").catch(() => null))?.lista) || [];
+    const lista = ordenar([...atual, n]);
+    await P.db.set("config", "oficiaisDia", { lista });
+    OFS = lista;
+  }
+  async function telaOficiais(main) {
+    const ofs = await oficiais();
+    const ta = h("textarea", { rows: Math.max(8, ofs.length + 3), value: ofs.join("\n"), placeholder: "1º TEN QOBM Fulano\nCAP QOBM Beltrano" });
+    ta.value = ofs.join("\n");
+    main.append(
+      h("div", { class: "row spread" }, h("h2", {}, "Oficiais de Dia"), h("a", { class: "btn", href: "#/nova" }, "Voltar")),
+      h("section", { class: "panel" },
+        h("p", { class: "small muted" }, "Lista usada no campo \"Oficial de Dia\" das alterações (os oficiais são de fora do efetivo). Um por linha: posto, quadro e nome. "
+          + (P.isAdmin() ? "" : "Você pode acrescentar e corrigir a grafia acrescentando a nova; só o Comando remove nomes.")),
+        h("label", { class: "f" }, "Oficiais", ta),
+        h("div", { class: "row" }, h("button", { class: "primary", onclick: async () => {
+          try {
+            const atual = ((await P.db.get("config", "oficiaisDia").catch(() => null))?.lista) || [];
+            const lista = ordenar(ta.value.split("\n"));
+            if (!P.isAdmin() && atual.some((n) => !lista.includes(n))) throw new Error("Só o Comando remove nomes da lista. Restaure os nomes apagados.");
+            await P.db.set("config", "oficiaisDia", { lista }); OFS = lista;
+            P.toast("Lista salva."); history.back();
+          } catch (e) { P.toast(e.message, true); }
+        } }, "Salvar lista"))));
+  }
 
   /* ---------- lista com filtros ---------- */
   const filtros = { de: P.hoje().slice(0, 4) + "-01-01", ate: P.hoje(), tipo: "", vtr: "", mil: "", txt: "", prov: "" };

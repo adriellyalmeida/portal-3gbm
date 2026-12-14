@@ -22,16 +22,21 @@
       { s: "ficha de APH", p: "fichas de APH", f: true },
       { s: "outro documento", p: "outros documentos", f: false },
     ],
-    tiposAlteracao: ["Substituição", "Abastecimento", "Reforço da guarda", "Avaria / manutenção de viatura", "Material e equipamento",
-      "Deslocamento / apresentação", "Informe", "Outros"],
+    tiposAlteracao: ["Substituição", "Abastecimento", "Reforço da guarda", "Falta de serviço", "Atestado médico", "Avaria / manutenção de viatura",
+      "Material e equipamento", "Deslocamento / apresentação", "Informe", "Outros"],
   });
   let CFG = CFG_PADRAO, USERS = [];
+  const TIPOS_NOVOS = ["Falta de serviço", "Atestado médico"];
   LC.cfg = () => CFG;
   LC.setCfg = (c) => (CFG = c);
   LC.setUsers = (u) => (USERS = u);
   LC.carregarCfg = async () => {
     const c = await P.db.get("config", "livro").catch(() => null);
-    return (CFG = { ...CFG_PADRAO, ...(c || {}) });
+    CFG = { ...CFG_PADRAO, ...(c || {}) };
+    // tipos acrescentados depois: entram mesmo se a lista já foi salva nas Configurações
+    const ta = [...CFG.tiposAlteracao];
+    for (const t of TIPOS_NOVOS) if (!ta.some((x) => semAcento(x) === semAcento(t))) { const i = ta.findIndex((x) => /avaria|informe|outros/i.test(x)); ta.splice(i < 0 ? ta.length : i, 0, t); }
+    return (CFG = { ...CFG, tiposAlteracao: ta });
   };
 
   /* Cada alteração tem tipo (cat), viaturas (vtrs) e militares (mils).
@@ -40,7 +45,10 @@
   const semAcento = (LC.semAcento = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
   const normVtr = (LC.normVtr = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim().replace(/^([A-Z]+)\s*(\d+)$/, "$1 $2"));
   const REGRAS_CAT = [
-    [/abasteci/, "Abastecimento"], [/substitui/, "Substituição"], [/reforco da guarda/, "Reforço da guarda"],
+    [/abasteci/, "Abastecimento"],
+    [/atestado|dispensa medica|licenca medica|licenca para tratamento|baixa medica/, "Atestado médico"],
+    [/falt(ou|a|aram) (ao|de|o) servico|nao (compareceu|se apresentou)|ausente ao servico|faltoso/, "Falta de serviço"],
+    [/substitui/, "Substituição"], [/reforco da guarda/, "Reforço da guarda"],
     [/avaria|quebr|defeit|manutenc|oficina|pane|danific|rasgad|vazament|nao funciona|cman/, "Avaria / manutenção de viatura"],
     [/recolhid|entreg|material|equipament|cautel|devolu|recebid/, "Material e equipamento"],
     [/desloc|apresent|compareceu/, "Deslocamento / apresentação"],

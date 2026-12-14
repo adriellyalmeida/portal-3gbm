@@ -34,6 +34,8 @@ Guia para o Claude trabalhar neste repositório. Responda em português.
 
 ## Alterações (`/alteracoes/`, teste enquanto o livro digital não entra em uso)
 - `alteracoes/{id}`: `data` (da parte), `numeroParte`, `ofDia` (texto) e `ofDiaUid` (se o nome bate com o efetivo), `letra` (do item), `tipo` + `dados` (mesmos modelos do livro: substituição, abastecimento, reforço, livre; lançamentos antigos só têm `texto` e valem como livre), `texto` (texto padrão montado, para busca), `cat`/`vtrs`/`mils` (só se marcados à mão), `envolvidos` [uids do Of de Dia e dos militares citados; lançamentos antigos são completados ao abrir a lista], `providencias` [ver abaixo], `criadoPor`, `criadoPorNome`.
+- Oficial de Dia: escolhido da lista própria `config/oficiaisDia` (`lista`, nomes de fora do efetivo), mantida em `#/oficiais`; quem cadastra só acrescenta, só o Comando remove (regra com `hasAll`).
+- Letra do item: sugerida como a próxima letra entre os lançamentos da mesma data; editável. Tipos "Falta de serviço" e "Atestado médico" entram na lista mesmo que `config/livro.tiposAlteracao` já esteja salva (`TIPOS_NOVOS` em `livro-comum.js`).
 - Acesso: B1, voluntário e Comando leem e lançam. Quem não é Comando corrige até o despacho: `despachado` = existe providência com `porAdmin` (gravado ao salvar, com `despachoEm`/`despachoPorNome`); depois disso só o Comando edita (regra no Firestore). Só o Comando exclui. O militar lê as que o envolvem (`ofDiaUid` ou `envolvidos`), em "Minhas partes" do livro.
 
 ## Providências (`assets/providencias.js`, `PV`)

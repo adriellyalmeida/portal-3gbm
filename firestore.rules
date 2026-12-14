@@ -46,7 +46,10 @@ service cloud.firestore {
     // config/livro (listas do livro), config/numeracao (nº da parte), config/numMemorando e numCopia (nº dos documentos)
     match /config/{id} {
       allow read: if ativo();
-      allow create, update: if admin() || (id in ['numeracao', 'numMemorando', 'numCopia'] && cad());
+      allow create, update: if admin() || (id in ['numeracao', 'numMemorando', 'numCopia'] && cad())
+        // lista de Oficiais de Dia (de fora do efetivo) das alterações: quem cadastra só acrescenta nomes
+        || (id == 'oficiaisDia' && cad() && request.resource.data.lista is list
+            && (resource == null || request.resource.data.lista.hasAll(resource.data.get('lista', []))));
       allow delete: if admin();
     }
 
