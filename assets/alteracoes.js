@@ -26,6 +26,7 @@
     if (hs[0] === "editar" && hs[1]) return form(main, hs[1]);
     if (hs[0] === "ver" && hs[1]) return ver(main, hs[1]);
     if (hs[0] === "oficiais") return telaOficiais(main);
+    if (hs[0] === "documentos") return telaDocumentos(main);
     return lista(main);
   }
 
@@ -284,6 +285,74 @@
   }
   // Comando sempre; B1 até o despacho; voluntário só o que ele lançou, até o despacho
   const podeEditar = (a) => P.isAdmin() || (!a.despachado && (!P.isVol() || a.criadoPor === P.me.id));
+  // abas do módulo: lançamentos | memorandos e cópias
+  const abas = (atual) => !P.isAdmin() ? "" : h("div", { class: "row", style: "gap:6px" },
+    [["lista", "#/", "Lançamentos"], ["docs", "#/documentos", "Memorandos e cópias autênticas"]].filter(([k]) => k === "lista" || P.isAdmin()).map(([k, href, t]) =>
+      h("a", { class: "btn" + (k === atual ? " primary" : ""), href }, t)));
+
+  /* ---------- memorandos e cópias autênticas emitidos (vêm das providências das alterações) ---------- */
+  const filtDocs = { ano: P.hoje().slice(0, 4), tipo: "", sit: "", txt: "" };
+  async function telaDocumentos(main) {
+    if (!P.isAdmin()) return main.append(h("div", { class: "note warn" }, "Esta aba é só do Comando."), h("a", { class: "btn", href: "#" }, "Voltar"));
+    const F = filtDocs;
+    const res = h("div", {});
+    main.append(abas("docs"), h("div", { class: "row spread" }, h("h2", {}, "Memorandos e cópias autênticas")), res);
+    res.append(h("p", { class: "muted" }, "Carregando…"));
+    const als = await P.db.list("alteracoes");
+    const docs = als.flatMap((a) => (a.providencias || []).filter((p) => p.tipo === "Memorando" || p.tipo === "Cópia autêntica").map((p) => ({ p, a })));
+    const anos = [...new Set([F.ano, ...docs.map((x) => String(x.p.data || "").slice(0, 4)).filter(Boolean)])].sort().reverse();
+    const fAno = h("select", {}, anos.map((y) => h("option", { value: y, selected: y === F.ano }, y)));
+    const fTipo = h("select", {}, [["", "Todos"], ["Memorando", "Memorandos"], ["Cópia autêntica", "Cópias autênticas"]].map(([v, t]) => h("option", { value: v, selected: v === F.tipo }, t)));
+    const fSit = h("select", {}, [["", "Todas"], ["Pendente", "Pendentes"], ["Concluída", "Concluídas"]].map(([v, t]) => h("option", { value: v, selected: v === F.sit }, t)));
+    const fTxt = h("input", { type: "search", placeholder: "Nº, militar, assunto…", value: F.txt });
+    const tabela = h("div", {});
+    const ctxDe = (a) => ({ data: a.data, numeroParte: a.numeroParte, ofDia: a.ofDia, letra: a.letra, texto: a.texto });
+    const concluir = async (x) => {
+      const a = await P.db.get("alteracoes", x.a.id);
+      const provs = (a.providencias || []).map((p) => (p.id === x.p.id ? { ...p, situacao: "Concluída", concluidaEm: P.agora(), concluidaPorNome: P.nomeMil(P.me) } : p));
+      await P.db.update("alteracoes", a.id, { providencias: provs });
+      Object.assign(x.p, { situacao: "Concluída", concluidaPorNome: P.nomeMil(P.me), concluidaEm: P.agora() }); mostrar();
+    };
+    const num = (p) => { const [n, y] = String(p.numero || "").split("/"); return (+y || 0) * 1e4 + (+n || 0); };
+    function mostrar() {
+      Object.assign(F, { ano: fAno.value, tipo: fTipo.value, sit: fSit.value, txt: fTxt.value });
+      const t = LC.semAcento(F.txt.trim());
+      const ls = docs.filter(({ p, a }) => String(p.data || "").startsWith(F.ano) && (!F.tipo || p.tipo === F.tipo) && (!F.sit || p.situacao === F.sit)
+          && (!t || LC.semAcento([p.numero, p.destino, p.assunto, p.acerca, a.texto, p.porNome].join(" ")).includes(t)))
+        .sort((x, y) => (x.p.tipo === y.p.tipo ? num(y.p) - num(x.p) : x.p.tipo < y.p.tipo ? 1 : -1));
+      const nM = ls.filter((x) => x.p.tipo === "Memorando").length, nC = ls.length - nM, pend = ls.filter((x) => x.p.situacao !== "Concluída").length;
+      tabela.replaceChildren(h("section", { class: "panel" },
+        h("div", { class: "row spread" }, h("h3", {}, `${nM} memorando(s) · ${nC} cópia(s) autêntica(s)` + (pend ? ` · ${pend} pendente(s)` : "")),
+          h("button", { onclick: () => exportar(ls) }, "Exportar planilha (CSV)")),
+        !ls.length ? h("p", { class: "muted" }, "Nenhum documento neste filtro.") :
+        h("div", { style: "overflow-x:auto" }, h("table", {},
+          h("thead", {}, h("tr", {}, ["Nº", "Data", "Tipo", "Destinatário", "Assunto", "Alteração", "Situação", ""].map((c) => h("th", {}, c)))),
+          h("tbody", {}, ls.map((x) => { const { p, a } = x; return h("tr", {},
+            h("td", { class: "mono", style: "white-space:nowrap" }, p.numero || "—"),
+            h("td", { style: "white-space:nowrap" }, P.dataBR(p.data), p.porNome ? h("div", { class: "small muted" }, p.porNome) : null),
+            h("td", {}, h("span", { class: "chip info" }, p.tipo)),
+            h("td", { class: "small" }, p.destino || "—"),
+            h("td", { class: "small", style: "min-width:200px" }, p.tipo === "Memorando" ? [h("b", {}, p.assunto || ""), p.acerca ? " · acerca " + p.acerca : ""] : `Item ${p.letra || a.letra || ""}`),
+            h("td", { class: "small", style: "min-width:200px" }, h("a", { href: "#/ver/" + a.id }, `${P.dataBR(a.data)}${a.numeroParte ? " · parte " + a.numeroParte : ""}${a.letra ? " · " + a.letra + ")" : ""}`),
+              h("div", { class: "muted", style: "max-height:3.6em;overflow:hidden" }, a.texto)),
+            h("td", {}, h("span", { class: "chip " + (p.situacao === "Concluída" ? "ok" : "warn") }, p.situacao || "Pendente"),
+              p.concluidaPorNome ? h("div", { class: "small muted" }, p.concluidaPorNome) : null),
+            h("td", {}, h("div", { style: "display:flex;flex-direction:column;gap:4px;white-space:nowrap" },
+              h("button", { class: "ghost", onclick: () => PV.gerar(p, ctxDe(a), { leitura: true }) }, "Baixar PDF"),
+              p.situacao !== "Concluída" ? h("button", { class: "ghost", onclick: () => concluir(x).catch((e) => P.toast("Erro: " + e.message, true)) }, "Concluir") : null))); }))))));
+    }
+    function exportar(ls) {
+      const q = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+      const l = [["Tipo", "Nº", "Data", "Destinatário", "Assunto", "Acerca de", "Situação", "Emitido por", "Data da parte", "Parte nº", "Item", "Alteração"].map(q).join(";")];
+      for (const { p, a } of ls) l.push([p.tipo, p.numero, P.dataBR(p.data), p.destino, p.assunto, p.acerca, p.situacao, p.porNome, P.dataBR(a.data), a.numeroParte, p.letra || a.letra, a.texto].map(q).join(";"));
+      P.baixar(new TextEncoder().encode("\ufeff" + l.join("\r\n")), `documentos_${F.ano}.csv`, "text/csv;charset=utf-8");
+    }
+    [fAno, fTipo, fSit].forEach((e) => (e.onchange = mostrar)); fTxt.oninput = mostrar;
+    res.replaceChildren(h("section", { class: "panel" }, h("div", { class: "gf" },
+      h("label", { class: "f" }, "Ano", fAno), h("label", { class: "f" }, "Tipo", fTipo), h("label", { class: "f" }, "Situação", fSit), h("label", { class: "f" }, "Buscar", fTxt))), tabela);
+    mostrar();
+  }
+
   const proxLetra = (l) => (/^[a-y]$/i.test(l) ? String.fromCharCode(l.charCodeAt(0) + 1) : "");
 
   /* ---------- lista de Oficiais de Dia (config/oficiaisDia) ---------- */
@@ -334,6 +403,7 @@
     const res = h("div", { class: "lines" });
     let linhas = [];
     main.append(
+      abas("lista"),
       h("div", { class: "row spread" }, h("h2", {}, "Alterações"), h("a", { class: "btn primary", href: "#/nova" }, "+ Lançar alteração")),
       h("p", { class: "muted small" }, "Lançamento manual das participações do livro de partes, com providências. Módulo de teste enquanto o Livro de Partes digital não está em uso."),
       h("section", { class: "panel" }, h("div", { class: "gf" },
