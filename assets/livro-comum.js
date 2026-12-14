@@ -22,11 +22,11 @@
       { s: "ficha de APH", p: "fichas de APH", f: true },
       { s: "outro documento", p: "outros documentos", f: false },
     ],
-    tiposAlteracao: ["Substituição", "Abastecimento", "Reforço da guarda", "Falta de serviço", "Atestado médico", "Avaria / manutenção de viatura",
+    tiposAlteracao: ["Substituição", "Abastecimento", "Reforço da guarda", "Falta de serviço", "Falta de expediente", "Atestado médico", "Avaria / manutenção de viatura",
       "Material e equipamento", "Deslocamento / apresentação", "Informe", "Outros"],
   });
   let CFG = CFG_PADRAO, USERS = [];
-  const TIPOS_NOVOS = ["Falta de serviço", "Atestado médico"];
+  const TIPOS_NOVOS = ["Falta de serviço", "Falta de expediente", "Atestado médico"];
   LC.cfg = () => CFG;
   LC.setCfg = (c) => (CFG = c);
   LC.setUsers = (u) => (USERS = u);
@@ -41,12 +41,13 @@
 
   /* Cada alteração tem tipo (cat), viaturas (vtrs) e militares (mils).
      O que não foi marcado à mão é deduzido do texto, então registros antigos também entram nos filtros. */
-  const CAT_TIPO = { substituicao: "Substituição", abastecimento: "Abastecimento", reforco: "Reforço da guarda" };
+  const CAT_TIPO = { substituicao: "Substituição", abastecimento: "Abastecimento", reforco: "Reforço da guarda", falta: "Falta de expediente" };
   const semAcento = (LC.semAcento = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
   const normVtr = (LC.normVtr = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim().replace(/^([A-Z]+)\s*(\d+)$/, "$1 $2"));
   const REGRAS_CAT = [
     [/abasteci/, "Abastecimento"],
     [/atestado|dispensa medica|licenca medica|licenca para tratamento|baixa medica/, "Atestado médico"],
+    [/falt(ou|a|aram) (ao?|a|o|de) (tfm|expediente|palestra|instrucao|missao)/, "Falta de expediente"],
     [/falt(ou|a|aram) (ao|de|o) servico|nao (compareceu|se apresentou)|ausente ao servico|faltoso/, "Falta de serviço"],
     [/substitui/, "Substituição"], [/reforco da guarda/, "Reforço da guarda"],
     [/avaria|quebr|defeit|manutenc|oficina|pane|danific|rasgad|vazament|nao funciona|cman/, "Avaria / manutenção de viatura"],
@@ -72,6 +73,7 @@
     const cat = it.cat || CAT_TIPO[it.tipo] || (REGRAS_CAT.find(([r]) => r.test(semAcento(txt))) || [0, "Informe"])[1];
     const vtrs = it.vtrs || [...new Set([...(d.vtr ? [normVtr(d.vtr)] : []), ...detectarVtrs(txt)])];
     const mils = it.mils || (it.tipo === "substituicao" ? [d.entrou, d.saiu].filter(Boolean)
+      : it.tipo === "falta" ? [d.militar].filter(Boolean)
       : it.tipo === "reforco" ? String(d.militares || "").split("\n").map((x) => x.trim()).filter(Boolean) : detectarMils(txt));
     return { cat, vtrs, mils };
   };
@@ -107,7 +109,8 @@
   };
 
   /* modelos de participação (iguais ao livro): campos do tipo escolhido; d = dados (alterado no lugar), aoMudar() a cada digitação */
-  LC.MODELOS = [["substituicao", "Substituição"], ["abastecimento", "Abastecimento"], ["reforco", "Reforço da guarda"], ["livre", "Texto livre"]];
+  LC.MODELOS = [["substituicao", "Substituição"], ["abastecimento", "Abastecimento"], ["reforco", "Reforço da guarda"], ["falta", "Falta de expediente"], ["livre", "Texto livre"]];
+  LC.EXPEDIENTES = [["o", "TFM"], ["o", "expediente administrativo"], ["a", "palestra"], ["a", "instrução"], ["a", "missão"]];
   LC.dadosIniciais = (tipo) => (tipo === "substituicao" ? { copia: true } : tipo === "abastecimento" ? { comb: "diesel comum" } : {});
   LC.camposParticipacao = function (tipo, d, aoMudar) {
     const inp = (k, lbl, at) => { const e = h(at?.tag || "input", { ...at, tag: null, value: d[k] ?? "" }); e.oninput = () => { d[k] = e.value; aoMudar(); }; return h("label", { class: "f" }, lbl, e); };
@@ -120,6 +123,11 @@
     if (tipo === "abastecimento")
       return [h("div", { class: "gf" }, inp("vtr", "VTR", { list: "dl-vtr" }), inp("litros", "Litros", { inputmode: "decimal" }), inp("comb", "Combustível"),
         inp("valor", "Valor (R$)", { inputmode: "decimal" }), inp("km", "Quilometragem", { inputmode: "numeric" }), inp("saldo", "Saldo disponível (R$)", { inputmode: "decimal" }))];
+    if (tipo === "falta") {
+      const sel = h("select", {}, h("option", { value: "" }, "— escolha —"), LC.EXPEDIENTES.map(([, n]) => h("option", { value: n, selected: d.exped === n }, n === "TFM" ? n : n[0].toUpperCase() + n.slice(1))));
+      sel.onchange = () => { d.exped = sel.value; aoMudar(); };
+      return [h("div", { class: "gf" }, inp("militar", "Militar que faltou", { list: "dl-mil" }), h("label", { class: "f" }, "Faltou", sel))];
+    }
     if (tipo === "reforco") return [h("div", { class: "gf" }, inp("hora", "Horário (ex.: 18h00)")), inp("militares", "Militares (um por linha)", { tag: "textarea", rows: 4, list: null })];
     return [inp("texto", "Texto", { tag: "textarea", rows: 6 })];
   };

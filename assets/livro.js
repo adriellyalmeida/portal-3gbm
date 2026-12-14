@@ -503,7 +503,7 @@
               PV.chips([p]), h("span", { class: "muted" }, [P.dataBR(p.data), PV.resumo(p)].filter(Boolean).join(" · "))))) : null));
         });
         if (this.podeTexto) lista.append(h("div", { class: "row" },
-          [["substituicao", "+ Substituição"], ["abastecimento", "+ Abastecimento"], ["reforco", "+ Reforço da guarda"], ["livre", "+ Texto livre"]]
+          [["substituicao", "+ Substituição"], ["abastecimento", "+ Abastecimento"], ["reforco", "+ Reforço da guarda"], ["falta", "+ Falta de expediente"], ["livre", "+ Texto livre"]]
             .map(([t, n]) => h("button", { onclick: () => this.editarParticipacao({ id: P.uid(), tipo: t, dados: t === "substituicao" ? { copia: true } : t === "abastecimento" ? { comb: "diesel comum" } : {} }, draw, true) }, n))));
       };
       draw();
@@ -561,7 +561,7 @@
         if (auto.vtrs) delete it.vtrs; else it.vtrs = vtrIn.value.split(/[,;\n]/).map(normVtr).filter(Boolean);
         if (auto.mils) delete it.mils; else it.mils = milTa.value.split("\n").map((x) => x.trim()).filter(Boolean);
       };
-      const titulo = { substituicao: "Substituição", abastecimento: "Abastecimento", reforco: "Reforço da guarda", livre: "Participação" }[it.tipo];
+      const titulo = { substituicao: "Substituição", abastecimento: "Abastecimento", reforco: "Reforço da guarda", falta: "Falta de expediente", livre: "Participação" }[it.tipo];
       const r = await P.dialogo(titulo, h("div", { class: "lines" }, campos, h("h3", {}, "Como fica no livro"), prev, classif),
         [["Cancelar"], ...(it.tipo !== "livre" ? [["Editar como texto livre", "livre"]] : []), ["Salvar", "ok", "primary"]]);
       if (!r) return;

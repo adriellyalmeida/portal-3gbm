@@ -28,6 +28,10 @@
         (d.copia ? " Cópia anexada à juntada de documentos." : "");
     if (it.tipo === "abastecimento")
       return `Informo que foi efetuado o abastecimento de combustível da VTR ${d.vtr || "___"}, com ${d.litros || "___"} litros de ${d.comb || "diesel comum"}, no valor de R$ ${d.valor || "___"}, quilometragem de ${d.km || "___"}, saldo disponível de R$ ${d.saldo || "___"}.`;
+    if (it.tipo === "falta") {
+      const e = (window.LC?.EXPEDIENTES || []).find(([, n]) => n === d.exped);
+      return `O ${d.militar || "___"} faltou ${e ? e[0] : "o"} ${d.exped || "___"} hoje.`;
+    }
     if (it.tipo === "reforco") {
       const ms = String(d.militares || "").split(/\n/).map((s) => s.trim()).filter(Boolean);
       return `Por volta das ${d.hora || "___"}, apresentaram-se para montar o serviço de reforço da guarda do 3º GBM os seguintes militares:\n` + ms.map((m) => "- " + m).join("\n");
