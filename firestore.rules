@@ -9,7 +9,7 @@ service cloud.firestore {
     function me() { return get(uref()).data; }
     function ativo() { return hasUser() && me().get('ativo', true) == true && me().get('trocarSenha', false) == false; }
     function admin() { return ativo() && me().get('admin', false) == true; }
-    function auxAdm() { return ativo() && (me().get('auxAdm', false) == true || me().get('admin', false) == true); }
+    function auxAdm() { return ativo() && (me().get('auxAdm', false) == true || me().get('admin', false) == true || me().get('posto', '') == 'VOL CIVIL'); }
     // voluntário civil: pode receber os perfis aux. administrativo e B1, mas nunca exclui nada
     function vol() { return me().get('posto', '') == 'VOL CIVIL' && me().get('admin', false) != true; }
     function b1() { return ativo() && (me().get('b1', false) == true || me().get('admin', false) == true); }

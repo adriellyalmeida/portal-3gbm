@@ -264,7 +264,7 @@
   P.db = null; P.me = null;
   P.isAdmin = () => !!P.me?.admin;
   P.isB1 = () => !!(P.me?.b1 || P.me?.admin);
-  P.isAuxAdm = () => !!(P.me?.auxAdm || P.me?.admin);
+  P.isAuxAdm = () => !!(P.me?.auxAdm || P.me?.admin || P.me?.posto === "VOL CIVIL"); // voluntário civil sempre lança alterações
   // voluntário civil: não tira serviço; vê só as abas do seu perfil (sem Livro de Partes e sem "Meu serviço")
   P.ehVoluntario = (u) => u?.posto === "VOL CIVIL";
   P.isVol = () => P.ehVoluntario(P.me) && !P.me?.admin;
