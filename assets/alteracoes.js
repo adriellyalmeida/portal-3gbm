@@ -24,6 +24,7 @@
     const hs = location.hash.replace(/^#\/?/, "").split("/");
     if (hs[0] === "nova") return form(main, null);
     if (hs[0] === "editar" && hs[1]) return form(main, hs[1]);
+    if (hs[0] === "ver" && hs[1]) return ver(main, hs[1]);
     if (hs[0] === "oficiais") return telaOficiais(main);
     return lista(main);
   }
@@ -36,6 +37,7 @@
     if (!a) return main.append(h("div", { class: "note warn" }, "Alteração não encontrada."), h("a", { class: "btn", href: "#" }, "Voltar"));
     // depois do despacho da administração, o aux. administrativo só consulta
     const travada = !P.isAdmin() && !!a.despachado;
+    if (travada) { location.replace("#/ver/" + id); return; }
     const data = h("input", { type: "date", value: a.data, required: true });
     const num = h("input", { inputmode: "numeric", value: a.numeroParte || "", placeholder: "Ex.: 319" });
     // Oficial de Dia: lista própria (os oficiais são de fora do efetivo)
@@ -86,18 +88,14 @@
       upd();
       caixa.querySelector("input,textarea")?.focus();
     };
-    const provs = (a.providencias || []).map((p) => ({ ...p }));
     const montar = () => {
       const o = { data: data.value, numeroParte: num.value.trim(), ofDia: of.value.trim(), letra: letra.value.trim(), tipo, dados: { ...d },
         texto: LivroPDF.textoParticipacao(atual()).trim(), cat: a.cat, vtrs: a.vtrs, mils: a.mils,
-        providencias: provs, atualizadoEm: P.agora(), atualizadoPor: P.me.id, atualizadoPorNome: P.nomeMil(P.me) };
+        atualizadoEm: P.agora(), atualizadoPor: P.me.id, atualizadoPorNome: P.nomeMil(P.me) };
       const u = LC.acharUsuario(o.ofDia); o.ofDiaUid = u ? u.id : "";
       // militares citados (e o Of de Dia) veem a alteração em "Minhas partes"
       const mils = o.mils || LC.classificar(it0(o)).mils;
       o.envolvidos = [...new Set([o.ofDiaUid, ...mils.map((m) => LC.acharUsuario(m)?.id)].filter(Boolean))];
-      o.despachado = provs.some((p) => p.porAdmin);
-      if (o.despachado && !a.despachoEm) Object.assign(o, { despachoEm: P.agora(), despachoPor: P.me.id, despachoPorNome: P.nomeMil(P.me) });
-      if (!o.despachado) Object.assign(o, { despachoEm: P.DEL, despachoPor: P.DEL, despachoPorNome: P.DEL });
       cl.guardar(o);
       return o;
     };
@@ -109,26 +107,21 @@
       if (id) { await P.db.update("alteracoes", id, o); for (const k of Object.keys(o)) if (o[k] === P.DEL) delete a[k]; else a[k] = o[k]; }
       else {
         for (const k of Object.keys(o)) if (o[k] === P.DEL) delete o[k];
-        const r = await P.db.add("alteracoes", { ...o, criadoEm: P.agora(), criadoPor: P.me.id, criadoPorNome: P.nomeMil(P.me) });
+        const r = await P.db.add("alteracoes", { ...o, providencias: [], despachado: false, criadoEm: P.agora(), criadoPor: P.me.id, criadoPorNome: P.nomeMil(P.me) });
         id = r?.id || r; Object.assign(a, { criadoPor: P.me.id });
         history.replaceState(null, "", "#/editar/" + id);
       }
       ultimo = { data: o.data, numeroParte: o.numeroParte, ofDia: o.ofDia };
       return o;
     };
-    const ctx = () => { const o = montar(); return { data: o.data, numeroParte: o.numeroParte, ofDia: o.ofDia, letra: o.letra, texto: o.texto }; };
-    const boxProv = PV.editor(provs, ctx, { persistir: gravar, leitura: travada,
-      tipos: P.isAdmin() ? PV.TIPOS : PV.TIPOS.filter((t) => t !== "Despacho" && t !== "Ciente") }); // ciente e despacho são do Comando
     const salvar = async (outra) => {
       try {
         await gravar();
         P.toast("Alteração salva.");
-        if (outra) location.hash = "#/nova"; else location.hash = "#/";
+        if (outra) location.hash = "#/nova"; else location.hash = "#/ver/" + id;
       } catch (er) { console.error(er); P.toast(er.message.startsWith("Informe") || er.message.startsWith("Preencha") ? er.message : "Erro ao salvar: " + er.message, true); }
     };
-    const aviso = travada ? h("div", { class: "note" }, h("b", {}, "Despachada pela administração"), a.despachoPorNome ? ` (${a.despachoPorNome}, ${P.horaBR(a.despachoEm)})` : "",
-        ". Só consulta: daqui em diante, só a administração muda este lançamento.")
-      : !P.isAdmin() && id ? h("p", { class: "small muted" }, "Você pode corrigir este lançamento até o despacho da administração.") : null;
+    const aviso = !P.isAdmin() && id ? h("p", { class: "small muted" }, "Você pode corrigir este lançamento até o despacho do Comando.") : null;
     const corpo = h("fieldset", { style: "border:0;padding:0;margin:0;min-width:0;display:flex;flex-direction:column;gap:18px", disabled: travada },
       h("section", { class: "panel" }, h("h3", {}, "Parte"),
         h("div", { class: "gf" }, h("label", { class: "f" }, "Data da parte", data), h("label", { class: "f" }, "Nº da parte", num),
@@ -142,21 +135,137 @@
         h("div", { class: "note small" }, h("b", {}, "Classificação para os filtros "), h("span", { class: "muted" }, "(preenchida sozinha a partir do texto; corrija se precisar)"),
           h("div", { class: "gf", style: "margin-top:10px;align-items:start" }, cl.campos))));
     main.append(...[
-      h("div", { class: "row spread" }, h("h2", {}, !id ? "Lançar alteração" : travada ? "Alteração" : "Editar alteração"), h("a", { class: "btn", href: "#" }, "Voltar")),
+      h("div", { class: "row spread" }, h("h2", {}, !id ? "Lançar alteração" : "Editar alteração"), h("a", { class: "btn", href: id ? "#/ver/" + id : "#" }, "Voltar")),
       aviso, corpo,
-      h("section", { class: "panel" }, h("h3", {}, "Providências"),
-        h("p", { class: "small muted" }, (P.isAdmin() ? "Ciente, despacho, memorando ou cópia autêntica. " : "Memorando ou cópia autêntica (ciente e despacho são do Comando). ") + "O memorando e a cópia autêntica saem prontos em PDF com os dados desta alteração e a numeração do ano."),
-        boxProv),
       a.criadoPorNome ? h("p", { class: "small muted" }, `Lançada por ${a.criadoPorNome} em ${P.horaBR(a.criadoEm)}` + (a.atualizadoPorNome ? ` · última alteração por ${a.atualizadoPorNome} em ${P.horaBR(a.atualizadoEm)}` : "")) : null,
-      travada ? null : h("div", { class: "sticky-actions row" },
+      h("div", { class: "sticky-actions row" },
         h("button", { class: "primary", onclick: () => salvar(false) }, "Salvar"),
-        h("button", { onclick: () => salvar(true) }, "Salvar e lançar outra da mesma parte"),
-        id && P.isAdmin() ? h("button", { class: "ghost danger", onclick: async () => {
-          if (!confirm("Excluir esta alteração?")) return;
-          await P.db.del("alteracoes", id); P.toast("Excluída."); location.hash = "#/";
-        } }, "Excluir") : null)].filter(Boolean));
+        h("button", { onclick: () => salvar(true) }, "Salvar e lançar outra da mesma parte"))].filter(Boolean));
     desenhar();
-    if (travada) document.activeElement?.blur();
+  }
+
+  /* ---------- leitura da alteração, com as ações em botões ---------- */
+  async function ver(main, id) {
+    const a = await P.db.get("alteracoes", id);
+    if (!a) return main.append(h("div", { class: "note warn" }, "Alteração não encontrada."), h("a", { class: "btn", href: "#" }, "Voltar"));
+    const provs = (a.providencias || []).map((p) => ({ ...p }));
+    const k = LC.classificar(it0(a));
+    const ctx = { data: a.data, numeroParte: a.numeroParte, ofDia: a.ofDia, letra: a.letra, texto: a.texto };
+    const us = await P.usuarios();
+    const recarregar = () => rota(main.parentNode);
+    // grava só as providências (quem cadastra pode acrescentar mesmo depois do despacho)
+    const gravarProvs = async (extra = {}) => {
+      await P.db.update("alteracoes", id, { providencias: provs, atualizadoEm: P.agora(), atualizadoPor: P.me.id, atualizadoPorNome: P.nomeMil(P.me), ...extra });
+    };
+    const dl = (idDl, nomes) => h("datalist", { id: idDl }, nomes.map((n) => h("option", { value: n })));
+    const campo = (rot, el) => h("label", { class: "f" }, rot, el);
+    // formulário em diálogo: repete enquanto faltar campo obrigatório
+    const pedir = async (titulo, campos, ok, validar) => {
+      for (;;) {
+        const r = await P.dialogo(titulo, h("div", { class: "lines", style: "min-width:min(560px,80vw)" }, campos), [["Cancelar", null], [ok, "ok", "primary"]]);
+        if (r !== "ok") return false;
+        const erro = validar();
+        if (!erro) return true;
+        P.toast(erro, true);
+      }
+    };
+
+    const despachar = async () => {
+      const adm = us.filter((u) => ["comando", "b1", "voluntario"].includes(P.perfilDe(u))).map(P.nomeMil);
+      const dest = h("input", { list: "dl-adm", placeholder: "Quem da administração vai tratar (ou a seção)" });
+      const teor = h("textarea", { rows: 3, placeholder: "Ex.: Notificar o militar; providenciar a manutenção da VTR." });
+      const dt = h("input", { type: "date", value: P.hoje() });
+      if (!(await pedir("Despachar", [dl("dl-adm", adm), campo("Encaminhar a", dest), campo("Teor do despacho", teor), campo("Data", dt)], "Despachar",
+        () => (!dest.value.trim() ? "Informe a quem despachar." : "")))) return;
+      const p = { ...PV.nova("Despacho", ctx), destino: dest.value.trim(), descricao: teor.value.trim(), data: dt.value || P.hoje() };
+      provs.push(p);
+      await gravarProvs({ despachado: true, despachoEm: a.despachoEm || P.agora(), despachoPor: a.despachoPor || P.me.id, despachoPorNome: a.despachoPorNome || P.nomeMil(P.me) });
+      P.toast("Despachado a " + p.destino + "."); recarregar();
+    };
+
+    const memorando = async () => {
+      const d = a.dados || {};
+      const e = LC.EXPEDIENTES.find(([, n]) => n === d.exped);
+      const ao = h("input", { list: "dl-mil", value: a.tipo === "falta" ? d.militar || "" : k.mils.length === 1 ? k.mils[0] : "", placeholder: "Posto, quadro e nome" });
+      const assunto = h("input", { value: "JUSTIFICATIVA" });
+      const prazo = h("input", { type: "number", min: 1, value: 48 });
+      const acerca = h("textarea", { rows: 2, placeholder: "Ex.: do desaparecimento do kit de estepe da VTR AR-132" });
+      acerca.value = a.tipo === "falta" && e ? `da sua falta ${e[0] === "o" ? "ao" : "à"} ${d.exped} do dia ${P.dataBR(a.data)}` : "";
+      if (!(await pedir("Emitir memorando (notificação)", [campo("Ao (militar)", ao),
+        h("div", { class: "gf" }, campo("Assunto", assunto), campo("Prazo (horas)", prazo)),
+        campo("Informações acerca… (complete a frase)", acerca),
+        h("p", { class: "small muted" }, "Sai em PDF com duas vias e a folha de justificativa, com o número do ano.")], "Emitir PDF",
+        () => (!ao.value.trim() ? "Informe o militar." : !acerca.value.trim() ? "Complete o \"acerca de\"." : "")))) return;
+      const p = { ...PV.nova("Memorando", ctx), destino: ao.value.trim(), assunto: assunto.value.trim(), prazo: +prazo.value || 48, acerca: acerca.value.trim() };
+      await PV.gerar(p, ctx, { persistir: async () => { provs.push(p); await gravarProvs(); } });
+      recarregar();
+    };
+
+    const copia = async () => {
+      const cfg = LC.cfg();
+      const ao = h("input", { value: cfg.copiaDestino || "", placeholder: "Ex.: CEL QOBM Fulano - Comandante Operacional do CBMPA" });
+      const letra = h("input", { value: (a.letra || "").toUpperCase(), maxlength: 3, style: "max-width:90px" });
+      const texto = h("textarea", { rows: 4 }); texto.value = a.texto || "";
+      if (!(await pedir("Extrair cópia autêntica", [h("div", { class: "gf" }, campo("Ao", ao), campo("Letra do item", letra)), campo("Texto copiado do item", texto)], "Emitir PDF",
+        () => (!ao.value.trim() ? "Informe o destinatário." : "")))) return;
+      const p = { ...PV.nova("Cópia autêntica", ctx), destino: ao.value.trim(), letra: letra.value.trim(), texto: texto.value.trim() };
+      await PV.gerar(p, ctx, { persistir: async () => { provs.push(p); await gravarProvs(); } });
+      recarregar();
+    };
+
+    const excluir = async () => {
+      if ((await P.dialogo("Excluir alteração", h("p", {}, `Excluir a alteração de ${P.dataBR(a.data)}${a.letra ? ", item " + a.letra + ")" : ""}? As providências registradas também serão apagadas.`),
+        [["Cancelar", null], ["Continuar", "ok", "danger"]])) !== "ok") return;
+      const conf = h("input", { autocomplete: "off", placeholder: "EXCLUIR" });
+      if ((await P.dialogo("Confirme a exclusão", h("div", { class: "lines" }, h("p", {}, "Esta ação não pode ser desfeita. Para confirmar, digite ", h("b", {}, "EXCLUIR"), "."), conf),
+        [["Cancelar", null], ["Excluir definitivamente", "ok", "danger"]])) !== "ok") return;
+      if (conf.value.trim().toUpperCase() !== "EXCLUIR") return P.toast("Exclusão cancelada: a confirmação não confere.", true);
+      try { await P.db.del("alteracoes", id); P.toast("Alteração excluída."); location.hash = "#/"; }
+      catch (er) { P.toast("Erro ao excluir: " + er.message, true); }
+    };
+
+    const itemProv = (p, i) => {
+      const acoes = [];
+      if (p.tipo === "Memorando" || p.tipo === "Cópia autêntica") acoes.push(h("button", { class: "ghost", onclick: () => PV.gerar(p, ctx, { leitura: true }) }, "Baixar PDF"));
+      const podeConcluir = p.tipo === "Despacho" ? P.isAdmin() : P.podeCadastrar();
+      if (p.tipo !== "Ciente" && p.situacao !== "Concluída" && podeConcluir)
+        acoes.push(h("button", { class: "ghost", onclick: async () => { provs[i] = { ...p, situacao: "Concluída", concluidaEm: P.agora(), concluidaPorNome: P.nomeMil(P.me) }; await gravarProvs(); recarregar(); } }, "Marcar concluída"));
+      if (P.isAdmin()) acoes.push(h("button", { class: "ghost danger", onclick: async () => {
+        if (!confirm(`Remover ${PV.rotulo(p)} desta alteração?`)) return;
+        provs.splice(i, 1);
+        const desp = provs.some((x) => x.tipo === "Despacho");
+        await gravarProvs(desp ? {} : { despachado: false, despachoEm: P.DEL, despachoPor: P.DEL, despachoPorNome: P.DEL }); recarregar();
+      } }, "Remover"));
+      return h("div", { class: "item" }, h("div", { class: "row spread" },
+        h("div", { class: "row", style: "gap:8px" }, PV.chips([p]), h("span", { class: "small muted" }, P.dataBR(p.data))), h("div", { class: "row" }, acoes)),
+        h("div", { class: "small" }, p.tipo === "Despacho" ? ["Encaminhado a ", h("b", {}, p.destino || "—"), p.descricao ? ": " + p.descricao : ""]
+          : p.tipo === "Memorando" ? ["Ao ", h("b", {}, p.destino || "—"), ` · ${p.assunto || ""} · prazo ${p.prazo || 48} h · acerca ${p.acerca || "—"}`]
+          : p.tipo === "Cópia autêntica" ? ["Ao ", h("b", {}, p.destino || "—")] : PV.resumo(p)),
+        p.concluidaPorNome ? h("div", { class: "small muted" }, `Concluída por ${p.concluidaPorNome} em ${P.horaBR(p.concluidaEm)}`) : null);
+    };
+
+    const info = (rot, v) => h("div", {}, h("div", { class: "small muted" }, rot), h("div", {}, v || "—"));
+    const podeEditar = P.isAdmin() || !a.despachado;
+    main.append(...[
+      h("div", { class: "row spread" }, h("h2", {}, "Alteração"), h("a", { class: "btn", href: "#" }, "Voltar")),
+      a.despachado ? h("div", { class: "note" }, h("b", {}, "Despachada"), a.despachoPorNome ? ` por ${a.despachoPorNome} em ${P.horaBR(a.despachoEm)}` : "",
+          P.isAdmin() ? "." : ". Só o Comando corrige o lançamento; memorando e cópia autêntica continuam liberados.")
+        : h("div", { class: "note warn" }, h("b", {}, "Aguardando despacho do Comando.")),
+      h("section", { class: "panel" }, h("h3", {}, "Parte"),
+        h("div", { class: "gf" }, info("Data da parte", P.dataBR(a.data)), info("Nº da parte", a.numeroParte), info("Oficial de Dia", a.ofDia), info("Letra do item", a.letra))),
+      h("section", { class: "panel" }, h("h3", {}, "VII – Participação"),
+        LC.chips(k),
+        h("div", { style: "white-space:pre-wrap;margin-top:12px;font-size:1.05em" }, a.texto || "—")),
+      h("section", { class: "panel" }, h("h3", {}, "Providências"),
+        provs.length ? h("div", { class: "lines" }, provs.map(itemProv)) : h("p", { class: "muted small" }, "Nenhuma providência ainda.")),
+      a.criadoPorNome ? h("p", { class: "small muted" }, `Lançada por ${a.criadoPorNome} em ${P.horaBR(a.criadoEm)}` + (a.atualizadoPorNome ? ` · última alteração por ${a.atualizadoPorNome} em ${P.horaBR(a.atualizadoEm)}` : "")) : null,
+      h("div", { class: "sticky-actions row" },
+        podeEditar ? h("a", { class: "btn", href: "#/editar/" + id }, "Editar") : null,
+        P.isAdmin() ? h("button", { class: "primary", onclick: despachar }, a.despachado ? "Despachar novamente" : "Despachar") : null,
+        h("button", { onclick: memorando }, "Emitir memorando"),
+        h("button", { onclick: copia }, "Extrair cópia autêntica"),
+        P.isAdmin() ? h("button", { class: "ghost danger", onclick: excluir }, "Excluir") : null),
+    ].filter(Boolean));
   }
   const proxLetra = (l) => (/^[a-y]$/i.test(l) ? String.fromCharCode(l.charCodeAt(0) + 1) : "");
 
@@ -249,8 +358,8 @@
         pares.slice(0, 12).map(([k, n]) => h("button", { class: "chip", style: "border:0;cursor:pointer", onclick: () => { sel.value = k; mostrar(); } }, `${k} · ${n}`)));
       const aguard = ls.filter((l) => !l.despachado).length;
       const pend = ls.filter((l) => (l.providencias || []).some((p) => p.tipo !== "Ciente" && p.situacao !== "Concluída")).length;
-      const tb = h("tbody", {}, ls.map((l) => h("tr", { style: "cursor:pointer", onclick: (ev) => { if (!ev.target.closest("a")) location.hash = "#/editar/" + l.id; } },
-        h("td", { style: "white-space:nowrap" }, h("a", { href: "#/editar/" + l.id }, P.dataBR(l.data)), h("div", { class: "small muted mono" }, l.numeroParte ? "nº " + l.numeroParte : "")),
+      const tb = h("tbody", {}, ls.map((l) => h("tr", { style: "cursor:pointer", onclick: (ev) => { if (!ev.target.closest("a")) location.hash = "#/ver/" + l.id; } },
+        h("td", { style: "white-space:nowrap" }, h("a", { href: "#/ver/" + l.id }, P.dataBR(l.data)), h("div", { class: "small muted mono" }, l.numeroParte ? "nº " + l.numeroParte : "")),
         h("td", {}, h("span", { class: "chip info" }, l.k.cat)),
         h("td", { class: "small", style: "white-space:nowrap" }, l.k.vtrs.join(", ")),
         h("td", { class: "small" }, l.k.mils.join("; ")),

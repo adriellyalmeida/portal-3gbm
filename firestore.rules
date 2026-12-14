@@ -96,7 +96,11 @@ service cloud.firestore {
         || request.auth.uid in resource.data.get('envolvidos', [])));
       allow create: if admin() || (cad() && request.resource.data.get('despachado', false) == false);
       allow update: if admin() || (cad() && resource.data.get('despachado', false) == false
-        && request.resource.data.get('despachado', false) == false);
+        && request.resource.data.get('despachado', false) == false)
+        // depois do despacho, quem cadastra só acrescenta providências (memorando, cópia autêntica)
+        || (cad() && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['providencias', 'atualizadoEm', 'atualizadoPor', 'atualizadoPorNome'])
+            && request.resource.data.providencias.size() >= resource.data.get('providencias', []).size());
       allow delete: if admin();
     }
 
