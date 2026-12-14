@@ -85,7 +85,8 @@
       return o;
     };
     const ctx = () => { const o = montar(); return { data: o.data, numeroParte: o.numeroParte, ofDia: o.ofDia, letra: o.letra, texto: o.texto }; };
-    const boxProv = PV.editor(provs, ctx, { persistir: gravar, leitura: travada });
+    const boxProv = PV.editor(provs, ctx, { persistir: gravar, leitura: travada,
+      tipos: P.isVol() ? PV.TIPOS.filter((t) => t !== "Despacho") : PV.TIPOS }); // despacho é da administração
     const salvar = async (outra) => {
       try {
         await gravar();
@@ -110,7 +111,7 @@
       h("div", { class: "row spread" }, h("h2", {}, !id ? "Lançar alteração" : travada ? "Alteração" : "Editar alteração"), h("a", { class: "btn", href: "#" }, "Voltar")),
       aviso, corpo,
       h("section", { class: "panel" }, h("h3", {}, "Providências"),
-        h("p", { class: "small muted" }, "Ciente, despacho, memorando ou cópia autêntica. O memorando e a cópia autêntica saem prontos em PDF com os dados desta alteração e a numeração do ano."),
+        h("p", { class: "small muted" }, (P.isVol() ? "Ciente, memorando ou cópia autêntica (o despacho é da administração). " : "Ciente, despacho, memorando ou cópia autêntica. ") + "O memorando e a cópia autêntica saem prontos em PDF com os dados desta alteração e a numeração do ano."),
         boxProv),
       a.criadoPorNome ? h("p", { class: "small muted" }, `Lançada por ${a.criadoPorNome} em ${P.horaBR(a.criadoEm)}` + (a.atualizadoPorNome ? ` · última alteração por ${a.atualizadoPorNome} em ${P.horaBR(a.atualizadoEm)}` : "")) : null,
       travada ? null : h("div", { class: "sticky-actions row" },
