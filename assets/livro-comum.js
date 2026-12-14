@@ -118,6 +118,7 @@
   LC.acharUsuario = (nome) => USERS.find((u) => semAcento(P.nomeMil(u)) === semAcento(String(nome || "").trim())) || null;
 
   LC.datalists = function (us) {
+    us = us.filter((u) => !P.ehVoluntario(u)); // voluntários não tiram serviço nem recebem memorando
     document.querySelectorAll("datalist.dl").forEach((d) => d.remove());
     document.body.append(
       h("datalist", { id: "dl-mil", class: "dl" }, us.map((u) => h("option", { value: P.nomeMil(u) }))),

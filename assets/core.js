@@ -265,10 +265,13 @@
   P.isAdmin = () => !!P.me?.admin;
   P.isB1 = () => !!(P.me?.b1 || P.me?.admin);
   P.isAuxAdm = () => !!(P.me?.auxAdm || P.me?.admin);
+  // voluntário civil: não tira serviço; vê só as abas do seu perfil (sem Livro de Partes e sem "Meu serviço")
+  P.ehVoluntario = (u) => u?.posto === "VOL CIVIL";
+  P.isVol = () => P.ehVoluntario(P.me) && !P.me?.admin;
 
   const MODULOS = [
     { id: "inicio", nome: "Início", href: "" },
-    { id: "livro", nome: "Livro de Partes", href: "livro-de-partes/" },
+    { id: "livro", nome: "Livro de Partes", href: "livro-de-partes/", pode: () => !P.isVol() },
     { id: "alteracoes", nome: "Alterações", href: "alteracoes/", pode: () => P.isAuxAdm() },
     { id: "peculio", nome: "Pecúlio", href: "peculio/", pode: () => P.isB1() },
   ];

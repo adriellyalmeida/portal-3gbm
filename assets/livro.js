@@ -25,6 +25,7 @@
 
   window.LivroApp = {
     async inicio(main) {
+      if (P.isVol()) return main.append(h("div", { class: "note warn" }, "O Livro de Partes é dos militares que tiram serviço. Use a aba Alterações."));
       await carregarCfg();
       USERS = await P.usuarios();
       LC.setUsers(USERS);
@@ -121,7 +122,7 @@
       mesNav(mes, "#/designar/"),
       h("p", { class: "muted small" }, "Para cada dia, indique o Oficial de Dia, o Adjunto (redige a parte) e o Auxiliar mais antigo (anexa os mapas). Só quem está designado no dia consegue abrir e preencher a parte. O número da parte é dado na ordem em que os dias são salvos pela primeira vez."));
     const us = await P.usuarios();
-    const ofs = us.filter(P.ehOficial), pracas = us;
+    const ofs = us.filter(P.ehOficial), pracas = us.filter((u) => !P.ehVoluntario(u));
     const svs = Object.fromEntries((await P.db.list("servico", [["data", ">=", mes + "-01"], ["data", "<=", mes + "-31"]])).map((s) => [s.id, s]));
     const sel = (lista, val) => { const s = h("select", {}, h("option", { value: "" }, "—"), lista.map((u) => h("option", { value: u.id }, P.nomeMil(u)))); s.value = val || ""; return s; };
     const linhas = [];

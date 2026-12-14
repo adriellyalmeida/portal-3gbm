@@ -7,11 +7,11 @@
 <link rel="icon" href="img/icone-192.png">
 <link rel="apple-touch-icon" href="img/icone-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Source+Sans+3:wght@400;600;700&family=IBM+Plex+Mono:wght@500&display=swap">
-<link rel="stylesheet" href="assets/portal.css?v=20261214d">
+<link rel="stylesheet" href="assets/portal.css?v=20261214e">
 </head><body>
-<script src="firebase-config.js?v=20261214d"></script>
-<script src="assets/core.js?v=20261214d"></script>
-<script src="assets/efetivo.js?v=20261214d"></script>
+<script src="firebase-config.js?v=20261214e"></script>
+<script src="assets/core.js?v=20261214e"></script>
+<script src="assets/efetivo.js?v=20261214e"></script>
 <script>
 /* Página inicial do portal: "meu serviço", módulos e cadastro do efetivo (B1/administração). */
 const { h } = P;
@@ -31,6 +31,10 @@ function rota(root) {
 
 async function telaInicio(main) {
   main.append(h("h2", {}, "Olá, " + (P.me.guerra || "")));
+  if (P.isVol()) return main.append(h("div", { class: "tiles" },
+    P.isAuxAdm() ? h("a", { class: "tile", href: "alteracoes/" }, h("b", {}, "Alterações"), h("span", { class: "muted small" }, "Lançamento das participações do livro, providências e filtros.")) : null,
+    P.isB1() ? h("a", { class: "tile", href: "peculio/" }, h("b", {}, "Pecúlio"), h("span", { class: "muted small" }, "Dados do efetivo.")) : null,
+    P.isB1() ? h("a", { class: "tile", href: "#/usuarios" }, h("b", {}, "Efetivo e acessos"), h("span", { class: "muted small" }, "Cadastrar militares e criar logins.")) : null));
   const meu = h("section", { class: "panel" }, h("h3", {}, "Meu serviço"), h("p", { class: "muted small" }, "Carregando…"));
   main.append(meu);
   const tiles = h("div", { class: "tiles" },
