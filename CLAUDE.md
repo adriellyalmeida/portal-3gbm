@@ -46,6 +46,13 @@ Guia para o Claude trabalhar neste repositório. Responda em português.
 - No livro digital: `partes.providencias` = {idDoItem: [providências]}, só a administração edita; o ciente continua em `cientes`. Quem está na parte vê os dois.
 - A classificação e os padrões do livro ficam em `assets/livro-comum.js` (`LC`), usado pelos dois módulos. O Banco de dados do livro também mostra esses lançamentos ("livro físico").
 
+## Notificações (`/notificacoes/`, `assets/notificacoes.js`, `NotApp`)
+- `notificacoes/{id}`: `tipo` (`memorando` | `comunicado`), `destinatarios` [uids] (define quem lê), `criadoEm`/`criadoPor`/`criadoPorNome`.
+- **memorando**: enviado a partir da providência Memorando das Alterações ("Enviar ao militar", Comando e B1; o destinatário precisa ter login). Campos `para`/`paraNome`, `numero`, `assunto`, `acerca`, `prazo` (h), `prov` (cópia da providência, para o PDF), `ctx` (dados da parte), `alteracaoId`/`provId`. O militar dá ciente (`cienteEm`; `prazoAte` = ciente + prazo), baixa o PDF e manda a justificativa uma vez (`resposta` {texto, anexos [{blob,nome,mime}], em}). O sistema só registra; a decisão é fora do portal. A providência ganha `notifId`/`enviadoEm`/`enviadoPorNome`.
+- **comunicado**: `titulo`, `texto`, `alvoTexto` (todo o efetivo ou postos), `leituras` {uid: data}; voluntários civis não recebem.
+- Quem: Comando e B1 enviam, acompanham (abas Memorandos enviados / Comunicados) e leem justificativas e anexos (dados de saúde: voluntário não lê). Só o Comando exclui (confirmação com EXCLUIR). Aviso por WhatsApp = link wa.me com o telefone do pecúlio (envio manual). O Início mostra as pendentes do militar.
+- Anexos da justificativa: `arquivos` com `notif`; leem quem enviou, B1 e Comando.
+
 ## Pecúlio (`/peculio/`, B1, voluntário e Comando)
 - `peculio/{id}`: `antiguidade`, `posto`, `quadro`, `guerra`, `nome`, `situacao`, `mf` (0000000/0), `cpf` (com dígito verificador), `rg`, `telefone` ((91) 90000-0000), `email`, endereço em campos (`cep`, `logradouro`, `numero`, `complemento`, `bairro`, `cidade`, `uf`), `nascimento`/`inclusao`/`promocao` (AAAA-MM-DD), `obs`, `uid` (login em `usuarios`), `orig` (valor da planilha de cada campo que ficou em branco por estar fora do padrão).
 - `assets/efetivo.js` (`EF`): lê o CSV do pecúlio (colunas pelo título), padroniza, deixa em branco o que precisa de correção (inclusive repetidos entre militares e datas incoerentes) e importa: atualiza o pecúlio sem apagar o que já foi corrigido e cria ou liga o login. O mesmo importador está em "Efetivo e acessos".

@@ -285,6 +285,7 @@
     { id: "livro", nome: "Escala de serviço", href: "livro-de-partes/#/designar", pode: () => P.isVol() },
     { id: "alteracoes", nome: "Alterações", href: "alteracoes/", pode: () => P.podeCadastrar() },
     { id: "peculio", nome: "Pecúlio", href: "peculio/", pode: () => P.podeCadastrar() },
+    { id: "notificacoes", nome: "Notificações", href: "notificacoes/", pode: () => !P.isVol() },
   ];
 
   function shell(modulo, titulo, sub) {

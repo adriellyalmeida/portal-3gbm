@@ -241,6 +241,15 @@
     const itemProv = (p, i) => {
       const acoes = [];
       if (p.tipo === "Memorando" || p.tipo === "Cópia autêntica") acoes.push(h("button", { class: "ghost", onclick: () => PV.gerar(p, ctx, { leitura: true }) }, "Baixar PDF"));
+      // memorando: Comando e B1 enviam ao militar (vira notificação no portal dele)
+      if (p.tipo === "Memorando" && !p.notifId && P.isB1() && window.NotApp) acoes.push(h("button", { class: "primary", onclick: async () => {
+        if (!confirm(`Enviar o Memorando nº ${p.numero} ao ${p.destino} pelo portal?`)) return;
+        try {
+          const r = await NotApp.enviarMemorando(p, a);
+          provs[i] = { ...p, notifId: r.id, enviadoEm: P.agora(), enviadoPorNome: P.nomeMil(P.me) };
+          await gravarProvs(); P.toast("Enviado ao militar."); recarregar();
+        } catch (er) { P.toast(er.message, true); }
+      } }, "Enviar ao militar"));
       // despacho: conclui o destinatário ou o Comando
       const podeConcluir = p.tipo === "Despacho" ? P.isAdmin() || (p.destinoUid && p.destinoUid === P.me.id) : P.podeCadastrar();
       if (p.tipo !== "Ciente" && p.situacao !== "Concluída" && podeConcluir)
@@ -256,6 +265,8 @@
         h("div", { class: "small" }, p.tipo === "Despacho" ? ["Encaminhado a ", h("b", {}, p.destino || "—"), p.descricao ? ": " + p.descricao : ""]
           : p.tipo === "Memorando" ? ["Ao ", h("b", {}, p.destino || "—"), ` · ${p.assunto || ""} · prazo ${p.prazo || 48} h · acerca ${p.acerca || "—"}`]
           : p.tipo === "Cópia autêntica" ? ["Ao ", h("b", {}, p.destino || "—")] : PV.resumo(p)),
+        p.notifId ? h("div", { class: "small muted" }, `Enviado ao militar pelo portal em ${P.horaBR(p.enviadoEm)} por ${p.enviadoPorNome || ""} `,
+          P.isB1() ? h("a", { href: P.ROOT + "notificacoes/#/n/" + p.notifId }, "acompanhar") : null) : null,
         p.concluidaPorNome ? h("div", { class: "small muted" }, `Concluída por ${p.concluidaPorNome} em ${P.horaBR(p.concluidaEm)}`) : null);
     };
 

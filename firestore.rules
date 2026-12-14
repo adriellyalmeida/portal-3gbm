@@ -106,16 +106,34 @@ service cloud.firestore {
       allow delete: if admin();
     }
 
+    // notificações: memorandos enviados ao militar e comunicados. Comando e B1 enviam e acompanham;
+    // o militar lê só as suas (destinatarios) e só registra ciente, justificativa (uma vez) ou leitura.
+    match /notificacoes/{id} {
+      function dest() { return ativo() && request.auth.uid in resource.data.get('destinatarios', []); }
+      function mantem(k) { return !(k in resource.data) || (k in request.resource.data && request.resource.data[k] == resource.data[k]); }
+      allow read: if b1() || dest();
+      allow create: if b1();
+      allow update: if b1()
+        || (dest() && resource.data.tipo == 'memorando'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cienteEm', 'prazoAte', 'resposta'])
+            && mantem('cienteEm') && mantem('prazoAte') && mantem('resposta'))
+        || (dest() && resource.data.tipo == 'comunicado'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['leituras'])
+            && request.resource.data.leituras.diff(resource.data.get('leituras', {})).affectedKeys().hasOnly([request.auth.uid]));
+      allow delete: if admin();
+    }
+
     // arquivos (anexos e PDFs), guardados em pedaços na subcoleção c
+    // (anexos da justificativa de um memorando: campo notif; leem só quem enviou, B1 e Comando)
     match /arquivos/{id} {
-      allow read: if b1() || membro(resource.data.parte);
+      allow read: if b1() || (signed() && resource.data.get('uid', '') == request.auth.uid) || membro(resource.data.parte);
       allow create: if ativo() && request.resource.data.uid == request.auth.uid
-        && (admin() || membro(request.resource.data.parte));
+        && (admin() || request.resource.data.get('notif', '') != '' || membro(request.resource.data.parte));
       allow delete: if admin() || (signed() && resource.data.uid == request.auth.uid)
         || (membro(resource.data.parte) && parteAberta(resource.data.parte));
       match /c/{n} {
         function meta() { return get(/databases/$(db)/documents/arquivos/$(id)).data; }
-        allow read: if b1() || membro(meta().parte);
+        allow read: if b1() || (signed() && meta().get('uid', '') == request.auth.uid) || membro(meta().parte);
         allow create: if signed() && meta().uid == request.auth.uid;
         allow delete: if admin() || (signed() && meta().uid == request.auth.uid)
           || (membro(meta().parte) && parteAberta(meta().parte));

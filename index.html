@@ -7,11 +7,11 @@
 <link rel="icon" href="img/icone-192.png">
 <link rel="apple-touch-icon" href="img/icone-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Source+Sans+3:wght@400;600;700&family=IBM+Plex+Mono:wght@500&display=swap">
-<link rel="stylesheet" href="assets/portal.css?v=20261214n">
+<link rel="stylesheet" href="assets/portal.css?v=20261214p">
 </head><body>
-<script src="firebase-config.js?v=20261214n"></script>
-<script src="assets/core.js?v=20261214n"></script>
-<script src="assets/efetivo.js?v=20261214n"></script>
+<script src="firebase-config.js?v=20261214p"></script>
+<script src="assets/core.js?v=20261214p"></script>
+<script src="assets/efetivo.js?v=20261214p"></script>
 <script>
 /* Página inicial do portal: "meu serviço", módulos e cadastro do efetivo (B1/administração). */
 const { h } = P;
@@ -36,6 +36,14 @@ async function telaInicio(main) {
     h("div", { class: "tile off" }, h("b", {}, "Extras"), h("span", { class: "muted small" }, "Em breve")),
     h("a", { class: "tile", href: "peculio/" }, h("b", {}, "Pecúlio"), h("span", { class: "muted small" }, "Dados do efetivo.")),
     h("a", { class: "tile", href: "alteracoes/" }, h("b", {}, "Alterações"), h("span", { class: "muted small" }, "Lançamento das participações do livro."))));
+  // notificações pendentes (memorando sem resposta, comunicado não lido)
+  const avisoNotif = h("div", {});
+  main.append(avisoNotif);
+  P.db.list("notificacoes", [["destinatarios", "array-contains", P.me.id]]).then((ls) => {
+    const pend = ls.filter((n) => n.tipo === "memorando" ? !n.resposta : !(n.leituras || {})[P.me.id]);
+    if (pend.length) avisoNotif.replaceChildren(h("a", { class: "note warn", href: "notificacoes/", style: "display:block;text-decoration:none;color:inherit" },
+      h("b", {}, `Você tem ${pend.length} notificação(ões) pendente(s).`), " Toque para abrir."));
+  }).catch(() => {});
   const meu = h("section", { class: "panel" }, h("h3", {}, "Meu serviço"), h("p", { class: "muted small" }, "Carregando…"));
   main.append(meu);
   const tiles = h("div", { class: "tiles" },
@@ -45,7 +53,8 @@ async function telaInicio(main) {
       h("span", { class: "muted small" }, "Lançamento das participações do livro, providências e filtros.")) : null,
     h("div", { class: "tile off" }, h("b", {}, "Escalas"), h("span", { class: "muted small" }, "Em breve")),
     h("div", { class: "tile off" }, h("b", {}, "Extras"), h("span", { class: "muted small" }, "Em breve")),
-    h("div", { class: "tile off" }, h("b", {}, "Notificações"), h("span", { class: "muted small" }, "Em breve")),
+    h("a", { class: "tile", href: "notificacoes/" }, h("b", {}, "Notificações"),
+      h("span", { class: "muted small" }, P.isB1() ? "Memorandos enviados, comunicados e as suas." : "Memorandos e comunicados para você.")),
     P.isB1() ? h("a", { class: "tile", href: "peculio/" }, h("b", {}, "Pecúlio"), h("span", { class: "muted small" }, "Dados do efetivo: documentos, contato, endereço e datas.")) : null,
     P.isB1() ? h("a", { class: "tile", href: "#/usuarios" }, h("b", {}, "Efetivo e acessos"), h("span", { class: "muted small" }, "Cadastrar militares e criar logins.")) : null);
   main.append(tiles);
