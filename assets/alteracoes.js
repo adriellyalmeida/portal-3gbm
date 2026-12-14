@@ -86,7 +86,7 @@
     };
     const ctx = () => { const o = montar(); return { data: o.data, numeroParte: o.numeroParte, ofDia: o.ofDia, letra: o.letra, texto: o.texto }; };
     const boxProv = PV.editor(provs, ctx, { persistir: gravar, leitura: travada,
-      tipos: P.isVol() ? PV.TIPOS.filter((t) => t !== "Despacho") : PV.TIPOS }); // despacho é da administração
+      tipos: P.isVol() ? PV.TIPOS.filter((t) => t !== "Despacho" && t !== "Ciente") : PV.TIPOS }); // ciente e despacho são da administração
     const salvar = async (outra) => {
       try {
         await gravar();

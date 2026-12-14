@@ -18,7 +18,7 @@ Guia para o Claude trabalhar neste repositório. Responda em português.
 - **Administração** (`admin`): tudo; vê todo o livro, dá ciente e visto, configura o livro; exclui acessos em "Efetivo e acessos" (apaga `usuarios/{uid}` e desliga o pecúlio; a conta do Firebase Authentication só sai pelo console, o site não tem como apagá-la).
 - **B1** (`b1`): cadastra o efetivo e cria logins; designa o serviço do dia. Não lê o conteúdo das partes.
 - **Aux. administrativo** (`auxAdm`, ex.: voluntário civil, posto `VOL CIVIL`): usa só o módulo Alterações.
-- **Voluntário civil** (posto `VOL CIVIL`, `P.isVol()`): não tira serviço; sempre tem o módulo Alterações (o posto já conta como `auxAdm` no site e nas regras), mas não registra Despacho (só a administração). Não vê o Livro de Partes nem "Meu serviço"; o início mostra só as abas do perfil. Fica fora das listas de designação e dos datalists de militares. Com o perfil B1 ganha Pecúlio, Efetivo e acessos e a "Escala de serviço" (só `#/designar` do livro). Nunca exclui nada: `vol()` nas regras barra as exclusões.
+- **Voluntário civil** (posto `VOL CIVIL`, `P.isVol()`): não tira serviço; sempre tem o módulo Alterações (o posto já conta como `auxAdm` no site e nas regras); nas providências só gera Memorando e Cópia autêntica (Ciente e Despacho são da administração). mas não registra Despacho (só a administração). Não vê o Livro de Partes nem "Meu serviço"; o início mostra só as abas do perfil. Fica fora das listas de designação e dos datalists de militares. Com o perfil B1 ganha Pecúlio, Efetivo e acessos e a "Escala de serviço" (só `#/designar` do livro). Nunca exclui nada: `vol()` nas regras barra as exclusões.
 - **Militar**: vê só as partes em que está designado.
 
 ## Livro de Partes
