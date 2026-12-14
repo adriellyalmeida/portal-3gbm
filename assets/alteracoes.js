@@ -202,9 +202,10 @@
       const ao = h("input", { list: "dl-mil", value: a.tipo === "falta" ? d.militar || "" : k.mils.length === 1 ? k.mils[0] : "", placeholder: "Posto, quadro e nome" });
       const assunto = h("input", { value: "JUSTIFICATIVA" });
       const prazo = h("input", { type: "number", min: 1, value: 48 });
-      const acerca = h("textarea", { rows: 2, placeholder: "Ex.: do desaparecimento do kit de estepe da VTR AR-132" });
+      const acerca = h("textarea", { rows: 2, placeholder: "Descreva o fato. Ex.: do desaparecimento do kit de estepe da VTR AR-132" });
       acerca.value = a.tipo === "falta" && e ? `da sua falta ${e[0] === "o" ? "ao" : "à"} ${d.exped} do dia ${P.dataBR(a.data)}`
-        : String(a.numeroParte || "").trim() ? `do fato registrado no item ${a.letra ? a.letra + ")" : "VII"}` : `do fato ocorrido em ${P.dataBR(a.data)}`;
+        // parte com número: descreve o que diz o item; avulsa: fica em branco para quem emite escrever o fato
+        : String(a.numeroParte || "").trim() ? `do fato registrado no item ${a.letra ? a.letra + ")" : "VII"}, que diz: "${String(a.texto || "").trim().replace(/[.;:\s]+$/, "")}"` : "";
       if (!(await pedir("Emitir memorando (notificação)", [campo("Ao (militar)", ao),
         h("div", { class: "gf" }, campo("Assunto", assunto), campo("Prazo (horas)", prazo)),
         campo("Informações acerca… (complete a frase)", acerca),
