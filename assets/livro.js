@@ -25,7 +25,8 @@
 
   window.LivroApp = {
     async inicio(main) {
-      if (P.isVol()) return main.append(h("div", { class: "note warn" }, "O Livro de Partes é dos militares que tiram serviço. Use a aba Alterações."));
+      // voluntário: só a designação do serviço (escala), e só se tiver o perfil B1
+      if (P.isVol() && !P.isB1()) return main.append(h("div", { class: "note warn" }, "O Livro de Partes é dos militares que tiram serviço. Use a aba Alterações."));
       await carregarCfg();
       USERS = await P.usuarios();
       LC.setUsers(USERS);
@@ -39,6 +40,7 @@
     const main = h("div", { style: "display:flex;flex-direction:column;gap:18px" });
     root.replaceChildren(main);
     const hs = location.hash.replace(/^#\/?/, "").split("/");
+    if (P.isVol()) return telaDesignar(main, hs[0] === "designar" || hs[0] === "mes" ? hs[1] : null);
     if (hs[0] === "parte" && /^\d{4}-\d\d-\d\d$/.test(hs[1] || "")) return telaParte(main, hs[1]);
     if (hs[0] === "designar" && P.isB1()) return telaDesignar(main, hs[1]);
     if (hs[0] === "config" && P.isAdmin()) return telaConfig(main);

@@ -272,6 +272,7 @@
   const MODULOS = [
     { id: "inicio", nome: "Início", href: "" },
     { id: "livro", nome: "Livro de Partes", href: "livro-de-partes/", pode: () => !P.isVol() },
+    { id: "livro", nome: "Escala de serviço", href: "livro-de-partes/#/designar", pode: () => P.isVol() && P.isB1() },
     { id: "alteracoes", nome: "Alterações", href: "alteracoes/", pode: () => P.isAuxAdm() },
     { id: "peculio", nome: "Pecúlio", href: "peculio/", pode: () => P.isB1() },
   ];
