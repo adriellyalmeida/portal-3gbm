@@ -159,14 +159,16 @@
     const resolvida = (extra = {}) => ({ despachado: true, despachoEm: a.despachoEm || P.agora(), despachoPor: a.despachoPor || P.me.id, despachoPorNome: a.despachoPorNome || P.nomeMil(P.me), ...extra });
     const dl = (idDl, nomes) => h("datalist", { id: idDl }, nomes.map((n) => h("option", { value: n })));
     const campo = (rot, el) => h("label", { class: "f" }, rot, el);
-    // formulário em diálogo: repete enquanto faltar campo obrigatório
+    // formulário em diálogo: reabre com o aviso dentro da janela enquanto faltar campo obrigatório
+    // (o aviso comum fica atrás da janela e não aparece)
     const pedir = async (titulo, campos, ok, validar) => {
+      let erro = "";
       for (;;) {
-        const r = await P.dialogo(titulo, h("div", { class: "lines", style: "min-width:min(560px,80vw)" }, campos), [["Cancelar", null], [ok, "ok", "primary"]]);
+        const aviso = erro ? h("div", { class: "note warn" }, erro) : null;
+        const r = await P.dialogo(titulo, h("div", { class: "lines", style: "min-width:min(560px,80vw)" }, aviso, campos), [["Cancelar", null], [ok, "ok", "primary"]]);
         if (r !== "ok") return false;
-        const erro = validar();
+        erro = validar();
         if (!erro) return true;
-        P.toast(erro, true);
       }
     };
 
@@ -200,7 +202,8 @@
       const assunto = h("input", { value: "JUSTIFICATIVA" });
       const prazo = h("input", { type: "number", min: 1, value: 48 });
       const acerca = h("textarea", { rows: 2, placeholder: "Ex.: do desaparecimento do kit de estepe da VTR AR-132" });
-      acerca.value = a.tipo === "falta" && e ? `da sua falta ${e[0] === "o" ? "ao" : "à"} ${d.exped} do dia ${P.dataBR(a.data)}` : "";
+      acerca.value = a.tipo === "falta" && e ? `da sua falta ${e[0] === "o" ? "ao" : "à"} ${d.exped} do dia ${P.dataBR(a.data)}`
+        : `do fato registrado no item ${a.letra ? a.letra + ")" : "VII"}`;
       if (!(await pedir("Emitir memorando (notificação)", [campo("Ao (militar)", ao),
         h("div", { class: "gf" }, campo("Assunto", assunto), campo("Prazo (horas)", prazo)),
         campo("Informações acerca… (complete a frase)", acerca),
