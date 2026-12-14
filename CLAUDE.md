@@ -14,12 +14,14 @@ Guia para o Claude trabalhar neste repositório. Responda em português.
 - Ao mudar permissões, altere `firestore.rules` e avise a administração para colar a nova versão no console.
 
 ## Perfis
-- `usuarios/{uid}`: `posto`, `quadro`, `guerra`, `nome`, `email`, `ativo`, `trocarSenha`, `admin`, `b1`, `auxAdm`. Lido por todos os ativos: dados pessoais ficam no pecúlio.
-- **Administração** (`admin`): tudo; vê todo o livro, dá ciente e visto, configura o livro; exclui acessos em "Efetivo e acessos" (apaga `usuarios/{uid}` e desliga o pecúlio; a conta do Firebase Authentication só sai pelo console, o site não tem como apagá-la).
-- **B1** (`b1`): cadastra o efetivo e cria logins; designa o serviço do dia. Não lê o conteúdo das partes.
-- **Aux. administrativo** (`auxAdm`, ex.: voluntário civil, posto `VOL CIVIL`): usa só o módulo Alterações.
-- **Voluntário civil** (posto `VOL CIVIL`, `P.isVol()`): não tira serviço; sempre tem o módulo Alterações (o posto já conta como `auxAdm` no site e nas regras); nas providências só gera Memorando e Cópia autêntica (Ciente e Despacho são da administração). mas não registra Despacho (só a administração). Não vê o Livro de Partes nem "Meu serviço"; o início mostra só as abas do perfil. Fica fora das listas de designação e dos datalists de militares. Com o perfil B1 ganha Pecúlio, Efetivo e acessos e a "Escala de serviço" (só `#/designar` do livro). Nunca exclui nada: `vol()` nas regras barra as exclusões.
-- **Militar**: vê só as partes em que está designado.
+- `usuarios/{uid}`: `posto`, `quadro`, `guerra`, `nome`, `email`, `ativo`, `trocarSenha`, `perfil`, `admin`. Lido por todos os ativos: dados pessoais ficam no pecúlio.
+- `perfil` (`P.perfilDe(u)` no site, `perfilDe()` nas regras): `militar` | `b1` (B1 e auxiliares) | `voluntario` | `comando`. Sem o campo, deduz dos sinalizadores antigos: `admin` → comando, posto `VOL CIVIL` → voluntario, `b1`/`auxAdm` → b1.
+- `admin` = **administração do sistema** (só ela concede `admin`). `P.isSys()`/`sys()`.
+- **Comando e Subcomando** (`comando`, `P.isAdmin()`/`admin()`): funções totais (ciente, despacho, visto, configurações, exclusões), menos conceder `admin` ou mexer na conta de quem é `admin`.
+- **B1 e auxiliares** (`b1`, `P.isB1()`/`b1()`): vê tudo (todas as partes só para consulta, banco de dados, alterações); cadastra escala (designar serviço), extras, pecúlio, alterações e cria/edita acessos (sem dar perfil Comando). **Não exclui nada.**
+- **Voluntário civil** (`voluntario`, posto `VOL CIVIL`, `P.isVol()`): cadastra escala (só `#/designar` do livro, aba "Escala de serviço"), extras, pecúlio e alterações (sem Ciente/Despacho). Não vê partes, não cria logins, não exclui, não aparece nas listas de designação.
+- `P.podeCadastrar()`/`cad()` = b1 ou voluntário (Comando incluso).
+- **Militar**: vê só o que o envolve: partes em que está designado e alterações do livro físico em que é Of de Dia ou citado (`envolvidos`).
 
 ## Livro de Partes
 - `servico/{AAAA-MM-DD}`: `ofDia`, `adjunto`, `auxiliar` (`{uid, nome}`), `membros` [uids], `numero` (sequência anual em `config/numeracao`). Lançado pela B1. Define quem acessa a parte.
@@ -27,12 +29,12 @@ Guia para o Claude trabalhar neste repositório. Responda em português.
 - Quem faz o quê: Adjunto redige (aberta); Auxiliar só anexa (aberta/revisão); Of de Dia revisa, fecha (gera PDF), envia o assinado gov.br ou reabre; Administração dá ciente e envia o PDF com visto gov.br.
 - Conferência do assinado: precisa ter assinatura nova (`/ByteRange`) e começar com os mesmos bytes do PDF anterior (assinatura incremental do gov.br). Se não começar igual, avisa e pede confirmação.
 - Ao receber o visto, o site apaga PDFs intermediários e fotos da juntada; "liberar espaço" apaga o PDF final depois de arquivado.
-- **Banco de dados** (`#/dados`, só administração): lista participações (VII) e ocorrências (VIII) das partes do período, com filtro por tipo de alteração, viatura, militar e texto, e exportação CSV. Cada participação pode ter `cat`, `vtrs`, `mils` marcados à mão; o que faltar é deduzido do texto em `classificar()` (tipo do modelo, palavras-chave, viaturas da config e nomes de guerra do efetivo), então partes antigas entram nos filtros sem migração.
+- **Banco de dados** (`#/dados`, Comando e B1): lista participações (VII) e ocorrências (VIII) das partes do período, com filtro por tipo de alteração, viatura, militar e texto, e exportação CSV. Cada participação pode ter `cat`, `vtrs`, `mils` marcados à mão; o que faltar é deduzido do texto em `classificar()` (tipo do modelo, palavras-chave, viaturas da config e nomes de guerra do efetivo), então partes antigas entram nos filtros sem migração.
 - `config/livro`: listas (funções, viaturas, rádios, situações, armamento, tipos de documento da juntada, tipos de alteração), cidade e destinatário.
 
 ## Alterações (`/alteracoes/`, teste enquanto o livro digital não entra em uso)
-- `alteracoes/{id}`: `data` (da parte), `numeroParte`, `ofDia` (texto) e `ofDiaUid` (se o nome bate com o efetivo), `letra` (do item), `tipo` + `dados` (mesmos modelos do livro: substituição, abastecimento, reforço, livre; lançamentos antigos só têm `texto` e valem como livre), `texto` (texto padrão montado, para busca), `cat`/`vtrs`/`mils` (só se marcados à mão), `providencias` [ver abaixo], `criadoPor`, `criadoPorNome`.
-- Acesso: `auxAdm` e administração leem e lançam. O aux. administrativo corrige até o despacho: `despachado` = existe providência com `porAdmin` (gravado ao salvar, com `despachoEm`/`despachoPorNome`); depois disso só a administração edita (regra no Firestore). Só a administração exclui. O Oficial de Dia lê as suas (`ofDiaUid`), em "Minhas partes" do livro.
+- `alteracoes/{id}`: `data` (da parte), `numeroParte`, `ofDia` (texto) e `ofDiaUid` (se o nome bate com o efetivo), `letra` (do item), `tipo` + `dados` (mesmos modelos do livro: substituição, abastecimento, reforço, livre; lançamentos antigos só têm `texto` e valem como livre), `texto` (texto padrão montado, para busca), `cat`/`vtrs`/`mils` (só se marcados à mão), `envolvidos` [uids do Of de Dia e dos militares citados; lançamentos antigos são completados ao abrir a lista], `providencias` [ver abaixo], `criadoPor`, `criadoPorNome`.
+- Acesso: B1, voluntário e Comando leem e lançam. Quem não é Comando corrige até o despacho: `despachado` = existe providência com `porAdmin` (gravado ao salvar, com `despachoEm`/`despachoPorNome`); depois disso só o Comando edita (regra no Firestore). Só o Comando exclui. O militar lê as que o envolvem (`ofDiaUid` ou `envolvidos`), em "Minhas partes" do livro.
 
 ## Providências (`assets/providencias.js`, `PV`)
 - Tipos: Ciente, Despacho, Memorando, Cópia autêntica. Campos: `id`, `tipo`, `porUid`, `porAdmin`, `data`, `numero`, `situacao` (Pendente | Concluída; Ciente não fica pendente), `destino`, `descricao`, `por` (Ciente), `assunto`/`prazo`/`acerca` (Memorando), `letra`/`texto` (Cópia).
@@ -40,10 +42,10 @@ Guia para o Claude trabalhar neste repositório. Responda em português.
 - No livro digital: `partes.providencias` = {idDoItem: [providências]}, só a administração edita; o ciente continua em `cientes`. Quem está na parte vê os dois.
 - A classificação e os padrões do livro ficam em `assets/livro-comum.js` (`LC`), usado pelos dois módulos. O Banco de dados do livro também mostra esses lançamentos ("livro físico").
 
-## Pecúlio (`/peculio/`, B1 e administração)
+## Pecúlio (`/peculio/`, B1, voluntário e Comando)
 - `peculio/{id}`: `antiguidade`, `posto`, `quadro`, `guerra`, `nome`, `situacao`, `mf` (0000000/0), `cpf` (com dígito verificador), `rg`, `telefone` ((91) 90000-0000), `email`, endereço em campos (`cep`, `logradouro`, `numero`, `complemento`, `bairro`, `cidade`, `uf`), `nascimento`/`inclusao`/`promocao` (AAAA-MM-DD), `obs`, `uid` (login em `usuarios`), `orig` (valor da planilha de cada campo que ficou em branco por estar fora do padrão).
 - `assets/efetivo.js` (`EF`): lê o CSV do pecúlio (colunas pelo título), padroniza, deixa em branco o que precisa de correção (inclusive repetidos entre militares e datas incoerentes) e importa: atualiza o pecúlio sem apagar o que já foi corrigido e cria ou liga o login. O mesmo importador está em "Efetivo e acessos".
-- Dados pessoais: **nunca** no repositório (nem planilha de teste). Só B1 e administração leem (`firestore.rules`).
+- Dados pessoais: **nunca** no repositório (nem planilha de teste). Só B1, voluntário e Comando leem; só o Comando exclui (`firestore.rules`).
 
 ## Testar
 - Modo demonstração: deixe `firebase-config.js` vazio e sirva a pasta (`python3 -m http.server`). "Zerar demonstração" limpa os dados.

@@ -6,7 +6,7 @@
 
   window.PecApp = {
     async inicio(main) {
-      if (!P.isB1()) return main.append(h("div", { class: "note warn" }, "O pecúlio é acessado só pela B1 e pela administração."));
+      if (!P.podeCadastrar()) return main.append(h("div", { class: "note warn" }, "O pecúlio é do Comando, da B1 e auxiliares e dos voluntários."));
       const go = () => { window.scrollTo(0, 0); rota(main); };
       window.onhashchange = go; go();
     },
@@ -129,7 +129,7 @@
       erros,
       h("div", { class: "sticky-actions row" },
         h("button", { class: "primary", onclick: () => salvar() }, "Salvar"),
-        !u ? h("button", { onclick: () => salvar(true) }, "Salvar e criar login") : null,
+        !u && P.isB1() ? h("button", { onclick: () => salvar(true) }, "Salvar e criar login") : null,
         id && P.isAdmin() ? h("button", { class: "ghost danger", onclick: async () => {
           if (!confirm("Excluir este militar do pecúlio? (o login não é apagado)")) return;
           await P.db.del("peculio", id); P.toast("Excluído."); location.hash = "#/";

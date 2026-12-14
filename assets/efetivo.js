@@ -141,7 +141,7 @@
     if (ja.length) throw new Error("Já existe usuário com o e-mail " + email);
     const uid = await P.db.criarConta(email, senha);
     await P.db.set("usuarios", uid, { email, posto: d.posto, quadro: d.quadro || "", guerra: d.guerra, nome: d.nome || "",
-      b1: !!d.b1, auxAdm: !!d.auxAdm, admin: P.isAdmin() && !!d.admin, ativo: true, trocarSenha: true, criadoEm: P.agora(), criadoPor: P.me.id });
+      perfil: d.perfil || (d.posto === "VOL CIVIL" ? "voluntario" : "militar"), admin: P.isSys() && !!d.admin, ativo: true, trocarSenha: true, criadoEm: P.agora(), criadoPor: P.me.id });
     return uid;
   };
   EF.msgErro = function (er) {
@@ -190,7 +190,7 @@
   EF.formImportar = function (pronto, { aberto } = {}) {
     const arq = h("input", { type: "file", accept: ".csv,.txt,.tsv,text/csv" });
     const ta = h("textarea", { rows: 5, placeholder: "Ou cole aqui as linhas copiadas da planilha (com a linha de títulos).\nSem títulos, a ordem é: posto ; quadro ; nome de guerra ; nome completo ; e-mail" });
-    const acesso = h("input", { type: "checkbox", checked: true });
+    const acesso = h("input", { type: "checkbox", checked: P.isB1() }); // voluntário cadastra o pecúlio, mas não dá acessos
     const senha = h("input", { value: "3gbm" + Math.floor(1000 + Math.random() * 9000) });
     const prev = h("div", { class: "lines" }), log = h("div", { class: "small mono", style: "white-space:pre-wrap;max-height:320px;overflow:auto" });
     let lidos = [];
@@ -225,8 +225,8 @@
         h("p", { class: "small muted" }, "A mesma planilha do pecúlio cadastra o efetivo e os acessos. Os campos são padronizados (posto, MF, CPF, telefone, e-mail, datas); o que estiver fora do padrão fica em branco para correção, com o valor da planilha ao lado. Importar de novo atualiza sem apagar o que já foi corrigido."),
         h("label", { class: "f" }, "Arquivo CSV (no Excel: Salvar como > CSV)", arq), ta,
         h("div", {}, h("button", { onclick: conferir }, "Conferir")), prev,
-        h("div", { class: "gf" }, h("label", { class: "ck" }, acesso, "Criar login para quem tem e-mail válido"), h("label", { class: "f" }, "Senha provisória comum", senha)),
-        h("p", { class: "small muted" }, "Cada login recebe a mesma senha provisória, trocada no primeiro acesso. Quem já tem login fica ligado ao pecúlio."),
+        P.isB1() ? h("div", { class: "gf" }, h("label", { class: "ck" }, acesso, "Criar login para quem tem e-mail válido"), h("label", { class: "f" }, "Senha provisória comum", senha)) : null,
+        P.isB1() ? h("p", { class: "small muted" }, "Cada login recebe a mesma senha provisória, trocada no primeiro acesso. Quem já tem login fica ligado ao pecúlio.") : null,
         h("div", {}, bt), log));
   };
 })();

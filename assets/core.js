@@ -246,7 +246,8 @@
   async function demoSeed(S) {
     const us = [
       ["demo-adm", "adm@demo", "1º TEN", "QOBM", "Administração", { admin: true }],
-      ["demo-b1", "b1@demo", "2º SGT", "BM", "Seção B1", { b1: true }],
+      ["demo-cmd", "comando@demo", "TEN CEL", "QOBM", "Comandante", { perfil: "comando" }],
+      ["demo-b1", "b1@demo", "2º SGT", "BM", "Seção B1", { perfil: "b1" }],
       ["demo-of1", "oficial1@demo", "1º TEN", "QOBM", "Oficial Um", {}],
       ["demo-of2", "oficial2@demo", "2º TEN", "QOBM", "Oficial Dois", {}],
       ["demo-adj", "adjunto@demo", "1º SGT", "BM", "Adjunto", {}],
@@ -254,27 +255,36 @@
       ["demo-sd1", "soldado1@demo", "SD", "BM", "Soldado Um", {}],
       ["demo-sd2", "soldado2@demo", "SD", "BM", "Soldado Dois", {}],
       ["demo-cb1", "cabo@demo", "CB", "BM", "Cabo Um", {}],
-      ["demo-vol", "voluntario@demo", "VOL CIVIL", "", "Voluntário", { auxAdm: true }],
+      ["demo-vol", "voluntario@demo", "VOL CIVIL", "", "Voluntário", { perfil: "voluntario" }],
     ];
     for (const [id, email, posto, quadro, guerra, papel] of us)
-      await S.set("usuarios", id, { email, posto, quadro, guerra, nome: guerra + " (demonstração)", ativo: true, admin: !!papel.admin, b1: !!papel.b1, auxAdm: !!papel.auxAdm, trocarSenha: false });
+      await S.set("usuarios", id, { email, posto, quadro, guerra, nome: guerra + " (demonstração)", ativo: true, admin: !!papel.admin, perfil: papel.perfil || (papel.admin ? "comando" : "militar"), trocarSenha: false });
   }
 
   /* ---------- sessão e cabeçalho ---------- */
   P.db = null; P.me = null;
-  P.isAdmin = () => !!P.me?.admin;
-  P.isB1 = () => !!(P.me?.b1 || P.me?.admin);
-  P.isAuxAdm = () => !!(P.me?.auxAdm || P.me?.admin || P.me?.posto === "VOL CIVIL"); // voluntário civil sempre lança alterações
-  // voluntário civil: não tira serviço; vê só as abas do seu perfil (sem Livro de Partes e sem "Meu serviço")
-  P.ehVoluntario = (u) => u?.posto === "VOL CIVIL";
-  P.isVol = () => P.ehVoluntario(P.me) && !P.me?.admin;
+  /* Perfis (usuarios.perfil; cadastros antigos sem perfil são deduzidos dos campos admin/b1/auxAdm/posto):
+     militar: vê o que é dele (partes em que está designado, alterações em que é citado)
+     b1 (B1 e auxiliares): vê tudo, cadastra (escalas, extras, pecúlio, alterações) e dá acessos; não exclui
+     voluntario: cadastra escalas, extras, pecúlio e alterações; não exclui, não vê o livro
+     comando (Comando e Subcomando): todas as funções. admin = administração do sistema (único que concede "admin"). */
+  P.PERFIS = [["militar", "Militar"], ["b1", "B1 e auxiliares"], ["voluntario", "Voluntário civil"], ["comando", "Comando e Subcomando"]];
+  P.perfilDe = (u) => !u ? "militar" : u.perfil || (u.admin ? "comando" : u.posto === "VOL CIVIL" ? "voluntario" : u.b1 || u.auxAdm ? "b1" : "militar");
+  P.nomePerfil = (u) => (P.PERFIS.find((p) => p[0] === P.perfilDe(u)) || [0, "Militar"])[1];
+  P.isSys = () => !!P.me?.admin;                                           // administração do sistema
+  P.isAdmin = () => P.isSys() || P.perfilDe(P.me) === "comando";           // funções totais (comando)
+  P.isB1 = () => P.isAdmin() || P.perfilDe(P.me) === "b1";                 // vê tudo, cadastra, dá acessos
+  P.isVol = () => !P.isAdmin() && P.perfilDe(P.me) === "voluntario";
+  P.podeCadastrar = () => P.isB1() || P.isVol();                           // escalas, extras, pecúlio, alterações
+  P.isAuxAdm = P.podeCadastrar;
+  P.ehVoluntario = (u) => u?.posto === "VOL CIVIL";                        // não tira serviço
 
   const MODULOS = [
     { id: "inicio", nome: "Início", href: "" },
     { id: "livro", nome: "Livro de Partes", href: "livro-de-partes/", pode: () => !P.isVol() },
-    { id: "livro", nome: "Escala de serviço", href: "livro-de-partes/#/designar", pode: () => P.isVol() && P.isB1() },
-    { id: "alteracoes", nome: "Alterações", href: "alteracoes/", pode: () => P.isAuxAdm() },
-    { id: "peculio", nome: "Pecúlio", href: "peculio/", pode: () => P.isB1() },
+    { id: "livro", nome: "Escala de serviço", href: "livro-de-partes/#/designar", pode: () => P.isVol() },
+    { id: "alteracoes", nome: "Alterações", href: "alteracoes/", pode: () => P.podeCadastrar() },
+    { id: "peculio", nome: "Pecúlio", href: "peculio/", pode: () => P.podeCadastrar() },
   ];
 
   function shell(modulo, titulo, sub) {
@@ -317,7 +327,7 @@
     if (P.DEMO) {
       const demo = P.h("div", { class: "panel login" }, P.h("h3", {}, "Entrar como (demonstração)"));
       P.db.list("usuarios").then((us) => us.sort(P.ordemMil).forEach((u) =>
-        demo.append(P.h("button", { onclick: () => P.db.login(u.email) }, P.nomeMil(u) + (u.admin ? " · administração" : u.b1 ? " · B1" : u.auxAdm ? " · aux. administrativo" : "")))));
+        demo.append(P.h("button", { onclick: () => P.db.login(u.email) }, P.nomeMil(u) + " · " + (u.admin ? "administração do sistema" : P.nomePerfil(u))))));
       main2.firstChild.append(demo);
       main2.firstChild.style.gap = "16px";
       main2.firstChild.style.display = "grid";

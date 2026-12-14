@@ -8,47 +8,58 @@ service cloud.firestore {
     function hasUser() { return signed() && exists(uref()); }
     function me() { return get(uref()).data; }
     function ativo() { return hasUser() && me().get('ativo', true) == true && me().get('trocarSenha', false) == false; }
-    function admin() { return ativo() && me().get('admin', false) == true; }
-    function auxAdm() { return ativo() && (me().get('auxAdm', false) == true || me().get('admin', false) == true || me().get('posto', '') == 'VOL CIVIL'); }
-    // voluntário civil: pode receber os perfis aux. administrativo e B1, mas nunca exclui nada
-    function vol() { return me().get('posto', '') == 'VOL CIVIL' && me().get('admin', false) != true; }
-    function b1() { return ativo() && (me().get('b1', false) == true || me().get('admin', false) == true); }
+    // Perfis (campo perfil; cadastros antigos sem ele são deduzidos de admin/posto/b1/auxAdm):
+    //   militar: o que é dele · b1 (B1 e auxiliares): vê tudo, cadastra, dá acessos, não exclui
+    //   voluntario: cadastra escalas, extras, pecúlio e alterações, não exclui · comando: todas as funções
+    //   admin == true: administração do sistema (só ela concede admin)
+    function perfilDe(d) {
+      return d.get('perfil', d.get('admin', false) == true ? 'comando'
+        : (d.get('posto', '') == 'VOL CIVIL' ? 'voluntario'
+        : ((d.get('b1', false) == true || d.get('auxAdm', false) == true) ? 'b1' : 'militar')));
+    }
+    function sys() { return ativo() && me().get('admin', false) == true; }
+    function admin() { return ativo() && (me().get('admin', false) == true || perfilDe(me()) == 'comando'); }
+    function b1() { return admin() || (ativo() && perfilDe(me()) == 'b1'); }
+    function cad() { return b1() || (ativo() && perfilDe(me()) == 'voluntario'); }
     function muda() { return request.resource.data.diff(resource.data).affectedKeys(); }
     function svRef(d) { return /databases/$(db)/documents/servico/$(d); }
     function membro(d) { return ativo() && exists(svRef(d)) && request.auth.uid in get(svRef(d)).data.get('membros', []); }
     function papel(d, k) { return get(svRef(d)).data.get(k, null) != null && get(svRef(d)).data.get(k, null).uid == request.auth.uid; }
     function parteAberta(d) { return get(/databases/$(db)/documents/partes/$(d)).data.status in ['aberta', 'revisao']; }
 
-    // efetivo: todos os ativos leem (para escolher nomes); B1 cadastra; ninguém se promove a administração
+    // efetivo: todos os ativos leem (para escolher nomes). Comando dá qualquer perfil; B1 e auxiliares dão
+    // militar, b1 e voluntario e não mexem em quem é do Comando. Só a administração do sistema concede admin.
     match /usuarios/{uid} {
       allow read: if (signed() && request.auth.uid == uid) || ativo();
-      allow create: if admin()
-        || (b1() && request.resource.data.get('admin', false) == false)
+      allow create: if sys()
+        || (admin() && request.resource.data.get('admin', false) == false)
+        || (b1() && request.resource.data.get('admin', false) == false && perfilDe(request.resource.data) != 'comando')
         || (signed() && request.auth.uid == uid && request.auth.token.email == 'EMAIL_DO_ADMIN' && request.resource.data.admin == true);
-      allow update: if admin()
-        || (b1() && resource.data.get('admin', false) == false && !muda().hasAny(['admin']))
+      allow update: if sys()
+        || (admin() && resource.data.get('admin', false) == false && !muda().hasAny(['admin']))
+        || (b1() && resource.data.get('admin', false) == false && perfilDe(resource.data) != 'comando'
+          && !muda().hasAny(['admin']) && perfilDe(request.resource.data) != 'comando')
         || (signed() && request.auth.uid == uid && muda().hasOnly(['trocarSenha', 'confirmadoEm']) && request.resource.data.trocarSenha == false);
-      allow delete: if admin();
+      allow delete: if sys() || (admin() && resource.data.get('admin', false) == false);
     }
 
     // config/livro (listas do livro), config/numeracao (nº da parte), config/numMemorando e numCopia (nº dos documentos)
     match /config/{id} {
       allow read: if ativo();
-      allow create, update: if admin() || (id == 'numeracao' && b1())
-        || (id in ['numMemorando', 'numCopia'] && auxAdm());
+      allow create, update: if admin() || (id in ['numeracao', 'numMemorando', 'numCopia'] && cad());
       allow delete: if admin();
     }
 
-    // designação do serviço do dia (Of de Dia, Adjunto, Auxiliar): a B1 lança, todos veem
+    // designação do serviço do dia (escala: Of de Dia, Adjunto, Auxiliar): quem cadastra lança, todos veem
     match /servico/{d} {
       allow read: if ativo();
-      allow create, update: if b1();
-      allow delete: if b1() && !vol();
+      allow create, update: if cad();
+      allow delete: if admin();
     }
 
-    // conteúdo da parte: só a administração e quem está designado no dia
+    // conteúdo da parte: Comando, B1 e auxiliares (consulta) e quem está designado no dia
     match /partes/{d} {
-      allow read: if admin() || membro(d);
+      allow read: if b1() || membro(d);
       allow create: if request.resource.data.status == 'aberta'
         && (admin() || (membro(d) && (papel(d, 'adjunto') || papel(d, 'ofDia'))));
       allow update: if admin() || (membro(d) && (
@@ -69,32 +80,33 @@ service cloud.firestore {
       allow delete: if admin();
     }
 
-    // pecúlio (dados pessoais do efetivo): só B1 e administração
+    // pecúlio (dados pessoais do efetivo): quem cadastra (Comando, B1 e auxiliares, voluntários); só o Comando exclui
     match /peculio/{id} {
-      allow read, create, update: if b1();
+      allow read, create, update: if cad();
       allow delete: if admin();
     }
 
-    // alterações lançadas à mão pelo aux. administrativo (módulo Alterações); o Of de Dia da parte lê as suas
+    // alterações (livro físico): quem cadastra lança e corrige até o despacho do Comando (despachado == true);
+    // o militar lê as em que foi Of de Dia ou é citado (envolvidos); só o Comando exclui
     match /alteracoes/{id} {
-      allow read: if auxAdm() || (ativo() && resource.data.get('ofDiaUid', '') == request.auth.uid);
-      // o aux. administrativo lança e corrige até o despacho da administração (despachado == true); só a administração exclui
-      allow create: if admin() || (auxAdm() && request.resource.data.get('despachado', false) == false);
-      allow update: if admin() || (auxAdm() && resource.data.get('despachado', false) == false
+      allow read: if cad() || (ativo() && (resource.data.get('ofDiaUid', '') == request.auth.uid
+        || request.auth.uid in resource.data.get('envolvidos', [])));
+      allow create: if admin() || (cad() && request.resource.data.get('despachado', false) == false);
+      allow update: if admin() || (cad() && resource.data.get('despachado', false) == false
         && request.resource.data.get('despachado', false) == false);
       allow delete: if admin();
     }
 
     // arquivos (anexos e PDFs), guardados em pedaços na subcoleção c
     match /arquivos/{id} {
-      allow read: if admin() || membro(resource.data.parte);
+      allow read: if b1() || membro(resource.data.parte);
       allow create: if ativo() && request.resource.data.uid == request.auth.uid
         && (admin() || membro(request.resource.data.parte));
       allow delete: if admin() || (signed() && resource.data.uid == request.auth.uid)
         || (membro(resource.data.parte) && parteAberta(resource.data.parte));
       match /c/{n} {
         function meta() { return get(/databases/$(db)/documents/arquivos/$(id)).data; }
-        allow read: if admin() || membro(meta().parte);
+        allow read: if b1() || membro(meta().parte);
         allow create: if signed() && meta().uid == request.auth.uid;
         allow delete: if admin() || (signed() && meta().uid == request.auth.uid)
           || (membro(meta().parte) && parteAberta(meta().parte));

@@ -7,11 +7,11 @@
 <link rel="icon" href="img/icone-192.png">
 <link rel="apple-touch-icon" href="img/icone-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Source+Sans+3:wght@400;600;700&family=IBM+Plex+Mono:wght@500&display=swap">
-<link rel="stylesheet" href="assets/portal.css?v=20261214h">
+<link rel="stylesheet" href="assets/portal.css?v=20261214i">
 </head><body>
-<script src="firebase-config.js?v=20261214h"></script>
-<script src="assets/core.js?v=20261214h"></script>
-<script src="assets/efetivo.js?v=20261214h"></script>
+<script src="firebase-config.js?v=20261214i"></script>
+<script src="assets/core.js?v=20261214i"></script>
+<script src="assets/efetivo.js?v=20261214i"></script>
 <script>
 /* Página inicial do portal: "meu serviço", módulos e cadastro do efetivo (B1/administração). */
 const { h } = P;
@@ -32,15 +32,15 @@ function rota(root) {
 async function telaInicio(main) {
   main.append(h("h2", {}, "Olá, " + (P.me.guerra || "")));
   if (P.isVol()) return main.append(h("div", { class: "tiles" },
-    P.isAuxAdm() ? h("a", { class: "tile", href: "alteracoes/" }, h("b", {}, "Alterações"), h("span", { class: "muted small" }, "Lançamento das participações do livro, providências e filtros.")) : null,
-    P.isB1() ? h("a", { class: "tile", href: "peculio/" }, h("b", {}, "Pecúlio"), h("span", { class: "muted small" }, "Dados do efetivo.")) : null,
-    P.isB1() ? h("a", { class: "tile", href: "livro-de-partes/#/designar" }, h("b", {}, "Escala de serviço"), h("span", { class: "muted small" }, "Designar Of de Dia, Adjunto e Auxiliar.")) : null,
-    P.isB1() ? h("a", { class: "tile", href: "#/usuarios" }, h("b", {}, "Efetivo e acessos"), h("span", { class: "muted small" }, "Cadastrar militares e criar logins.")) : null));
+    h("a", { class: "tile", href: "livro-de-partes/#/designar" }, h("b", {}, "Escala de serviço"), h("span", { class: "muted small" }, "Designar Of de Dia, Adjunto e Auxiliar.")),
+    h("div", { class: "tile off" }, h("b", {}, "Extras"), h("span", { class: "muted small" }, "Em breve")),
+    h("a", { class: "tile", href: "peculio/" }, h("b", {}, "Pecúlio"), h("span", { class: "muted small" }, "Dados do efetivo.")),
+    h("a", { class: "tile", href: "alteracoes/" }, h("b", {}, "Alterações"), h("span", { class: "muted small" }, "Lançamento das participações do livro."))));
   const meu = h("section", { class: "panel" }, h("h3", {}, "Meu serviço"), h("p", { class: "muted small" }, "Carregando…"));
   main.append(meu);
   const tiles = h("div", { class: "tiles" },
     h("a", { class: "tile", href: "livro-de-partes/" }, h("b", {}, "Livro de Partes"),
-      h("span", { class: "muted small" }, P.isAdmin() ? "Todas as partes, visto e arquivo em PDF." : "Partes em que você está de serviço.")),
+      h("span", { class: "muted small" }, P.isAdmin() ? "Todas as partes, visto e arquivo em PDF." : P.isB1() ? "Todas as partes (consulta) e escala de serviço." : "Partes em que você está de serviço.")),
     P.isAuxAdm() ? h("a", { class: "tile", href: "alteracoes/" }, h("b", {}, "Alterações"),
       h("span", { class: "muted small" }, "Lançamento das participações do livro, providências e filtros.")) : null,
     h("div", { class: "tile off" }, h("b", {}, "Escalas"), h("span", { class: "muted small" }, "Em breve")),
@@ -89,14 +89,14 @@ async function telaUsuarios(main) {
       const q = busca.value.toLowerCase();
       for (const u of us.filter((u) => !q || JSON.stringify([u.posto, u.guerra, u.nome, u.email]).toLowerCase().includes(q)))
         tb.append(h("tr", {},
-          adm ? h("td", {}, u.id === P.me.id ? null : h("input", { type: "checkbox", "aria-label": "Selecionar", checked: sel.has(u.id),
+          adm ? h("td", {}, u.id === P.me.id || (u.admin && !P.isSys()) ? null : h("input", { type: "checkbox", "aria-label": "Selecionar", checked: sel.has(u.id),
             onchange: (ev) => { ev.target.checked ? sel.add(u.id) : sel.delete(u.id); marcar(); } })) : null,
           h("td", {}, h("b", {}, P.nomeMil(u)), h("div", { class: "small muted" }, u.nome || "")),
           h("td", { class: "small" }, u.email),
-          h("td", {}, u.admin ? h("span", { class: "chip red" }, "Adm") : null, " ", u.b1 ? h("span", { class: "chip info" }, "B1") : null, " ",
-            u.auxAdm ? h("span", { class: "chip warn" }, "Aux adm") : null, " ",
+          h("td", {}, u.admin ? h("span", { class: "chip red" }, "Adm sistema") : null, " ",
+            P.perfilDe(u) !== "militar" ? h("span", { class: "chip " + ({ comando: "red", b1: "info", voluntario: "warn" }[P.perfilDe(u)]) }, P.nomePerfil(u)) : null, " ",
             u.ativo === false ? h("span", { class: "chip" }, "Inativo") : u.trocarSenha ? h("span", { class: "chip warn" }, "1º acesso") : h("span", { class: "chip ok" }, "Ativo")),
-          h("td", {}, h("button", { class: "ghost", onclick: () => editar(u) }, "Editar"))));
+          h("td", {}, P.isAdmin() || (!u.admin && P.perfilDe(u) !== "comando") ? h("button", { class: "ghost", onclick: () => editar(u) }, "Editar") : null)));
     };
     busca.oninput = desenha; marcar();
     lista.append(h("div", { class: "row spread" }, h("h3", {}, us.length + " cadastrados"), h("div", { class: "row grow", style: "max-width:640px;justify-content:flex-end" }, btExcl, busca)),
@@ -107,14 +107,14 @@ async function telaUsuarios(main) {
     const f = campos(u);
     const r = await P.dialogo("Editar " + P.nomeMil(u), h("div", { class: "gf" }, f.el,
       h("label", { class: "ck" }, f.ativo, "Ativo no portal")),
-      [["Cancelar"], ...(P.isAdmin() && u.id !== P.me.id ? [["Excluir acesso", "excluir"]] : []), ...(P.DEMO ? [] : [["Enviar e-mail de nova senha", "reset"]]), ["Salvar", "ok", "primary"]]);
+      [["Cancelar"], ...(P.isAdmin() && u.id !== P.me.id && (!u.admin || P.isSys()) ? [["Excluir acesso", "excluir"]] : []), ...(P.DEMO ? [] : [["Enviar e-mail de nova senha", "reset"]]), ["Salvar", "ok", "primary"]]);
     if (r === "excluir") return excluir([u]);
     if (r === "reset") { await P.db.resetSenha(u.email); return P.toast("E-mail de redefinição enviado para " + u.email); }
     if (r !== "ok") return;
     const d = f.dados();
     if (!d.guerra || !d.posto) return P.toast("Posto e nome de guerra são obrigatórios.", true);
-    const patch = { posto: d.posto, quadro: d.quadro, guerra: d.guerra, nome: d.nome, b1: d.b1, auxAdm: d.auxAdm, ativo: f.ativo.checked };
-    if (P.isAdmin()) patch.admin = d.admin;
+    const patch = { posto: d.posto, quadro: d.quadro, guerra: d.guerra, nome: d.nome, perfil: d.perfil, b1: P.DEL, auxAdm: P.DEL, ativo: f.ativo.checked };
+    if (P.isSys()) patch.admin = d.admin;
     await P.db.update("usuarios", u.id, patch);
     P.toast("Salvo."); P.usuarios(true); render();
   }
@@ -143,17 +143,20 @@ function campos(u) {
   const quadro = h("input", { value: u.quadro || "", placeholder: "QOBM, BM, BM RR…" });
   posto.onchange = () => { if (!quadro.value && posto.value !== "VOL CIVIL") quadro.value = P.ehOficial({ posto: posto.value }) ? "QOBM" : "BM"; };
   const guerra = h("input", { value: u.guerra || "" }), nome = h("input", { value: u.nome || "" });
-  const auxAdm = h("input", { type: "checkbox", checked: u.auxAdm });
-  const b1 = h("input", { type: "checkbox", checked: u.b1 }), admin = h("input", { type: "checkbox", checked: u.admin, disabled: !P.isAdmin() });
+  // B1 dá os perfis militar, B1 e voluntário; Comando e Subcomando só quem tem todas as funções
+  const perfil = h("select", {}, P.PERFIS.map(([v, t]) => h("option", { value: v, disabled: v === "comando" && !P.isAdmin() }, t)));
+  perfil.value = P.perfilDe(u);
+  posto.addEventListener("change", () => { if (posto.value === "VOL CIVIL") perfil.value = "voluntario"; else if (perfil.value === "voluntario") perfil.value = "militar"; });
+  const admin = h("input", { type: "checkbox", checked: u.admin });
   const ativo = h("input", { type: "checkbox", checked: u.ativo !== false });
   return {
     ativo,
     el: [h("label", { class: "f" }, "Posto/graduação", posto), h("label", { class: "f" }, "Quadro", quadro),
       h("label", { class: "f" }, "Nome de guerra", guerra), h("label", { class: "f" }, "Nome completo", nome),
-      h("label", { class: "ck" }, b1, "B1 (cadastra efetivo e pecúlio, designa o serviço; voluntário: sem excluir nada)"),
-      h("label", { class: "ck" }, auxAdm, "Aux. administrativo (lança alterações e providências)"),
-      h("label", { class: "ck" }, admin, "Administração (vê todo o livro e dá o visto)")],
-    dados: () => ({ posto: posto.value, quadro: quadro.value.trim(), guerra: guerra.value.trim(), nome: nome.value.trim(), b1: b1.checked, auxAdm: auxAdm.checked, admin: admin.checked }),
+      h("label", { class: "f" }, "Perfil de acesso", perfil),
+      P.isSys() ? h("label", { class: "ck" }, admin, "Administração do sistema") : null,
+      h("p", { class: "small muted", style: "grid-column:1/-1" }, "Militar: vê o que é dele. B1 e auxiliares: veem tudo, cadastram e dão acessos, sem excluir. Voluntário civil: cadastra escalas, extras, pecúlio e alterações, sem excluir. Comando e Subcomando: todas as funções.")],
+    dados: () => ({ posto: posto.value, quadro: quadro.value.trim(), guerra: guerra.value.trim(), nome: nome.value.trim(), perfil: perfil.value, admin: admin.checked }),
   };
 }
 function formUsuario(_, pronto) {

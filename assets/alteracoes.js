@@ -10,7 +10,7 @@
 
   window.AltApp = {
     async inicio(main) {
-      if (!P.isAuxAdm()) return main.append(h("div", { class: "note warn" }, "Este módulo é do perfil Aux. administrativo e da administração."));
+      if (!P.podeCadastrar()) return main.append(h("div", { class: "note warn" }, "Este módulo é do Comando, da B1 e auxiliares e dos voluntários."));
       await LC.carregarCfg();
       const us = await P.usuarios();
       LC.setUsers(us); LC.datalists(us);
@@ -63,6 +63,9 @@
         texto: LivroPDF.textoParticipacao(atual()).trim(), cat: a.cat, vtrs: a.vtrs, mils: a.mils,
         providencias: provs, atualizadoEm: P.agora(), atualizadoPor: P.me.id, atualizadoPorNome: P.nomeMil(P.me) };
       const u = LC.acharUsuario(o.ofDia); o.ofDiaUid = u ? u.id : "";
+      // militares citados (e o Of de Dia) veem a alteração em "Minhas partes"
+      const mils = o.mils || LC.classificar(it0(o)).mils;
+      o.envolvidos = [...new Set([o.ofDiaUid, ...mils.map((m) => LC.acharUsuario(m)?.id)].filter(Boolean))];
       o.despachado = provs.some((p) => p.porAdmin);
       if (o.despachado && !a.despachoEm) Object.assign(o, { despachoEm: P.agora(), despachoPor: P.me.id, despachoPorNome: P.nomeMil(P.me) });
       if (!o.despachado) Object.assign(o, { despachoEm: P.DEL, despachoPor: P.DEL, despachoPorNome: P.DEL });
@@ -86,7 +89,7 @@
     };
     const ctx = () => { const o = montar(); return { data: o.data, numeroParte: o.numeroParte, ofDia: o.ofDia, letra: o.letra, texto: o.texto }; };
     const boxProv = PV.editor(provs, ctx, { persistir: gravar, leitura: travada,
-      tipos: P.isVol() ? PV.TIPOS.filter((t) => t !== "Despacho" && t !== "Ciente") : PV.TIPOS }); // ciente e despacho são da administração
+      tipos: P.isAdmin() ? PV.TIPOS : PV.TIPOS.filter((t) => t !== "Despacho" && t !== "Ciente") }); // ciente e despacho são do Comando
     const salvar = async (outra) => {
       try {
         await gravar();
@@ -111,7 +114,7 @@
       h("div", { class: "row spread" }, h("h2", {}, !id ? "Lançar alteração" : travada ? "Alteração" : "Editar alteração"), h("a", { class: "btn", href: "#" }, "Voltar")),
       aviso, corpo,
       h("section", { class: "panel" }, h("h3", {}, "Providências"),
-        h("p", { class: "small muted" }, (P.isVol() ? "Ciente, memorando ou cópia autêntica (o despacho é da administração). " : "Ciente, despacho, memorando ou cópia autêntica. ") + "O memorando e a cópia autêntica saem prontos em PDF com os dados desta alteração e a numeração do ano."),
+        h("p", { class: "small muted" }, (P.isAdmin() ? "Ciente, despacho, memorando ou cópia autêntica. " : "Memorando ou cópia autêntica (ciente e despacho são do Comando). ") + "O memorando e a cópia autêntica saem prontos em PDF com os dados desta alteração e a numeração do ano."),
         boxProv),
       a.criadoPorNome ? h("p", { class: "small muted" }, `Lançada por ${a.criadoPorNome} em ${P.horaBR(a.criadoEm)}` + (a.atualizadoPorNome ? ` · última alteração por ${a.atualizadoPorNome} em ${P.horaBR(a.atualizadoEm)}` : "")) : null,
       travada ? null : h("div", { class: "sticky-actions row" },
@@ -154,6 +157,11 @@
       const as = await P.db.list("alteracoes", [["data", ">=", F.de], ["data", "<=", F.ate]]);
       linhas = as.sort((a, b) => (a.data === b.data ? (a.criadoEm < b.criadoEm ? -1 : 1) : a.data < b.data ? 1 : -1))
         .map((a) => ({ ...a, k: LC.classificar(it0(a)) }));
+      // lançamentos antigos: grava quem aparece, para o militar citado ver em "Minhas partes"
+      for (const l of linhas) if (!l.envolvidos && (P.isAdmin() || !l.despachado)) {
+        const u = LC.acharUsuario(l.ofDia), env = [...new Set([u?.id, ...l.k.mils.map((m) => LC.acharUsuario(m)?.id)].filter(Boolean))];
+        P.db.update("alteracoes", l.id, { envolvidos: env, ofDiaUid: u ? u.id : "" }).catch(() => {});
+      }
       const vs = [...new Set([...LC.cfg().viaturas.map(normVtr), ...linhas.flatMap((l) => l.k.vtrs)])].sort();
       fVtr.replaceChildren(h("option", { value: "" }, "Todas"), ...vs.map((v) => h("option", { value: v }, v)));
       fVtr.value = vs.includes(F.vtr) ? F.vtr : "";

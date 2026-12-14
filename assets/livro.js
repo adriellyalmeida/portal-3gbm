@@ -25,8 +25,6 @@
 
   window.LivroApp = {
     async inicio(main) {
-      // voluntário: só a designação do serviço (escala), e só se tiver o perfil B1
-      if (P.isVol() && !P.isB1()) return main.append(h("div", { class: "note warn" }, "O Livro de Partes é dos militares que tiram serviço. Use a aba Alterações."));
       await carregarCfg();
       USERS = await P.usuarios();
       LC.setUsers(USERS);
@@ -40,11 +38,11 @@
     const main = h("div", { style: "display:flex;flex-direction:column;gap:18px" });
     root.replaceChildren(main);
     const hs = location.hash.replace(/^#\/?/, "").split("/");
-    if (P.isVol()) return telaDesignar(main, hs[0] === "designar" || hs[0] === "mes" ? hs[1] : null);
+    if (P.isVol()) return telaDesignar(main, hs[0] === "designar" || hs[0] === "mes" ? hs[1] : null); // voluntário: só a escala de serviço
     if (hs[0] === "parte" && /^\d{4}-\d\d-\d\d$/.test(hs[1] || "")) return telaParte(main, hs[1]);
     if (hs[0] === "designar" && P.isB1()) return telaDesignar(main, hs[1]);
     if (hs[0] === "config" && P.isAdmin()) return telaConfig(main);
-    if (hs[0] === "dados" && P.isAdmin()) return telaDados(main);
+    if (hs[0] === "dados" && P.isB1()) return telaDados(main);
     return telaLista(main, hs[0] === "mes" ? hs[1] : null);
   }
   const mesAtual = () => P.hoje().slice(0, 7);
@@ -64,18 +62,18 @@
     const topo = h("div", { class: "row spread" }, h("h2", {}, "Livro de Partes"),
       h("div", { class: "row" },
         P.isB1() ? h("a", { class: "btn", href: "#/designar/" + mes }, "Designar serviço") : null,
-        P.isAdmin() ? h("a", { class: "btn primary", href: "#/dados" }, "Banco de dados") : null,
+        P.isB1() ? h("a", { class: "btn primary", href: "#/dados" }, "Banco de dados") : null,
         P.isAdmin() ? h("a", { class: "btn", href: "#/config" }, "Configurações") : null));
     main.append(topo);
     const hoje = P.hoje();
-    if (P.isAdmin()) {
+    if (P.isB1()) { // comando, B1 e auxiliares: todas as partes (B1 só consulta)
       main.append(mesNav(mes, "#/mes/"));
       const [svs, ps] = await Promise.all([
         P.db.list("servico", [["data", ">=", mes + "-01"], ["data", "<=", mes + "-31"]]),
         P.db.list("partes", [["data", ">=", mes + "-01"], ["data", "<=", mes + "-31"]])]);
       const pm = Object.fromEntries(ps.map((p) => [p.id, p]));
       const pend = ps.filter((p) => p.status === "assinada").length;
-      if (pend) main.append(h("div", { class: "note warn" }, `${pend} parte(s) aguardando o seu visto.`));
+      if (pend && P.isAdmin()) main.append(h("div", { class: "note warn" }, `${pend} parte(s) aguardando o seu visto.`));
       const tb = h("tbody");
       for (const sv of svs.sort((a, b) => (a.data < b.data ? 1 : -1))) {
         const p = pm[sv.id];
@@ -84,7 +82,7 @@
           h("td", { class: "mono" }, sv.numero ? P.pad(sv.numero) : "—"),
           h("td", {}, sv.ofDia?.nome || "—", h("div", { class: "small muted" }, "Adj: " + (sv.adjunto?.nome || "—"))),
           h("td", {}, p ? chip(p.status) : sv.data > hoje ? h("span", { class: "chip" }, "Futura") : chip(null)),
-          h("td", {}, h("a", { class: "btn", href: "#/parte/" + sv.id }, p?.status === "assinada" ? "Dar visto" : "Abrir"))));
+          h("td", {}, h("a", { class: "btn", href: "#/parte/" + sv.id }, p?.status === "assinada" && P.isAdmin() ? "Dar visto" : "Abrir"))));
       }
       main.append(h("section", { class: "panel" }, svs.length
         ? h("div", { class: "scroll" }, h("table", { class: "t" }, h("thead", {}, h("tr", {}, ["Data", "Nº", "Of de Dia / Adjunto", "Situação", ""].map((t) => h("th", {}, t)))), tb))
@@ -105,11 +103,12 @@
         h("span", { class: "small muted" }, papeis + (sv.numero ? " · Parte nº " + P.pad(sv.numero) : ""))));
     }
     // oficial: alterações do livro físico em que foi Of de Dia, com ciente e providências da administração
-    if (!P.ehOficial(P.me)) return;
-    const alts = (await P.db.list("alteracoes", [["ofDiaUid", "==", P.me.id]]).catch(() => [])).sort((a, b) => (a.data < b.data ? 1 : -1));
+    const [a1, a2] = await Promise.all([P.db.list("alteracoes", [["ofDiaUid", "==", P.me.id]]).catch(() => []),
+      P.db.list("alteracoes", [["envolvidos", "array-contains", P.me.id]]).catch(() => [])]);
+    const alts = [...new Map([...a1, ...a2].map((x) => [x.id, x])).values()].sort((a, b) => (a.data < b.data ? 1 : -1));
     if (!alts.length) return;
-    main.append(h("section", { class: "panel" }, h("h3", {}, "Livro físico: minhas partes como Oficial de Dia"),
-      h("p", { class: "small muted" }, "Participações lançadas pela administração, com o ciente e as providências tomadas."),
+    main.append(h("section", { class: "panel" }, h("h3", {}, "Livro físico: alterações em que você aparece"),
+      h("p", { class: "small muted" }, "Participações em que você foi Oficial de Dia ou é citado, com o ciente e as providências tomadas."),
       h("div", { class: "lines" }, alts.slice(0, 100).map((a) => h("div", { class: "item" },
         h("div", { class: "row spread" }, h("b", {}, P.dataBR(a.data) + (a.numeroParte ? " · Parte nº " + a.numeroParte : "") + (a.letra ? " · item " + a.letra + ")" : "")),
           h("div", { class: "row", style: "gap:4px" }, (a.providencias || []).length ? PV.chips(a.providencias) : h("span", { class: "chip" }, "Sem providência"))),
@@ -331,8 +330,8 @@
     main.append(h("div", { class: "row spread" }, h("h2", {}, "Parte de " + P.dataBR(data)), h("a", { class: "btn", href: "#/mes/" + data.slice(0, 7) }, "Voltar")));
     if (!sv || !sv.ofDia) return main.append(h("div", { class: "note warn" }, "Este dia ainda não tem Oficial de Dia designado. A B1 faz isso em \"Designar serviço\"."));
     const eu = P.me.id;
-    const R = { ofDia: sv.ofDia?.uid === eu, adjunto: sv.adjunto?.uid === eu, auxiliar: sv.auxiliar?.uid === eu, admin: P.isAdmin() };
-    if (!R.ofDia && !R.adjunto && !R.auxiliar && !R.admin) return main.append(h("div", { class: "note warn" }, "Você não está designado para este serviço."));
+    const R = { ofDia: sv.ofDia?.uid === eu, adjunto: sv.adjunto?.uid === eu, auxiliar: sv.auxiliar?.uid === eu, admin: P.isAdmin(), ver: P.isB1() };
+    if (!R.ofDia && !R.adjunto && !R.auxiliar && !R.ver) return main.append(h("div", { class: "note warn" }, "Você não está designado para este serviço."));
     let p = await P.db.get("partes", data);
     if (!p) {
       if (data > P.hoje() && !R.admin) return main.append(h("div", { class: "note" }, "A parte deste dia poderá ser preenchida a partir de " + P.dataBR(data) + "."));
@@ -358,7 +357,7 @@
       this.resumos = [];
       while (main.children.length > 1) main.lastChild.remove();
       const papeis = Object.keys(PAPEL).filter((k) => R[k]).map((k) => PAPEL[k]);
-      if (R.admin) papeis.push("Administração");
+      if (R.admin) papeis.push("Administração"); else if (R.ver) papeis.push("Consulta (B1)");
       const idx = ETAPAS.findIndex((e) => e[0] === p.status);
       main.append(
         h("section", { class: "panel hl" },
