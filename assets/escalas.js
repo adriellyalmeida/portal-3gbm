@@ -190,7 +190,7 @@
     const sels = nomes.map((n) => [n, opc(n)]);
     const r = await P.dialogo("Quem é cada nome?", h("div", { class: "lines", style: "min-width:min(620px,85vw);max-height:60vh;overflow:auto" },
       h("p", { class: "small muted" }, "Estes nomes não bateram com o efetivo. Indique o militar do 3º GBM ou marque como de fora. O site lembra a escolha."),
-      sels.map(([n, s]) => h("div", { class: "gf" }, h("b", {}, n), s))), [["Cancelar", null], ["Confirmar", "ok", "primary"]]);
+      sels.map(([n, s]) => h("div", { class: "gf" }, h("b", {}, n), P.pesquisavel(s)))), [["Cancelar", null], ["Confirmar", "ok", "primary"]]);
     if (r !== "ok") return false;
     if (sels.some(([, s]) => !s.value)) { P.toast("Indique quem é cada nome (ou marque como de fora).", true); return false; }
     const apelidos = { ...(CFG.apelidos || {}) }, novosExt = [], novosOf = [];

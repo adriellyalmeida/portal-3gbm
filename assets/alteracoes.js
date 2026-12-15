@@ -126,7 +126,7 @@
     const corpo = h("fieldset", { style: "border:0;padding:0;margin:0;min-width:0;display:flex;flex-direction:column;gap:18px", disabled: travada },
       h("section", { class: "panel" }, h("h3", {}, "Parte"),
         h("div", { class: "gf" }, h("label", { class: "f" }, "Data da parte", data), h("label", { class: "f" }, "Nº da parte", num),
-          h("label", { class: "f" }, h("span", {}, "Oficial de Dia ", h("a", { href: "#/oficiais", class: "small" }, "(lista)")), of),
+          h("label", { class: "f" }, h("span", {}, "Oficial de Dia ", h("a", { href: "#/oficiais", class: "small" }, "(lista)")), P.pesquisavel(of, "Digite parte do nome…")),
           h("label", { class: "f" }, "Letra do item", letra)),
         h("p", { class: "small muted" }, "A letra segue sozinha a ordem dos itens já lançados na mesma parte (mesma data); troque se precisar.")),
       h("section", { class: "panel" }, h("h3", {}, "VII – Participação"),

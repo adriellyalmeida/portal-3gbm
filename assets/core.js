@@ -407,6 +407,77 @@
     if (!usersP || forcar) usersP = P.db.list("usuarios").then((l) => l.filter((u) => u.ativo !== false).sort(P.ordemMil));
     return usersP;
   };
+  /* ---------- busca nas listas de nomes ----------
+     P.pesquisavel(select): troca a lista suspensa por um campo onde se digita parte do nome (ex.: BEGOT)
+     e aparecem todos que contêm o texto; o select continua guardando o valor (value/onchange iguais).
+     Campos com datalist (input list="...") ganham a mesma busca por qualquer parte do texto. */
+  const semAc = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+  const casa = (txt, q) => { const T = semAc(txt); return semAc(q).split(/\s+/).filter(Boolean).every((w) => T.includes(w)); };
+  const DD = { el: null, inp: null, itens: [], i: -1, pick: null };
+  function ddFechar() { DD.el?.remove(); DD.el = null; DD.inp = null; }
+  function ddAbrir(inp, opcoes, q, pick) {
+    const itens = opcoes.filter((o) => !q || casa(o.t, q)).slice(0, 200);
+    ddFechar();
+    if (!itens.length) return;
+    const r = inp.getBoundingClientRect(), embaixo = window.innerHeight - r.bottom;
+    const el = P.h("div", { class: "dd-lista", style: `left:${r.left}px;width:${Math.max(r.width, 220)}px;` +
+      (embaixo < 200 && r.top > embaixo ? `bottom:${window.innerHeight - r.top + 2}px` : `top:${r.bottom + 2}px`) + `;max-height:${Math.max(160, Math.min(300, Math.max(embaixo, r.top) - 16))}px` });
+    itens.forEach((o, k) => el.append(P.h("div", { class: "dd-item" + (o.vazio ? " muted" : ""), onmousedown: (e) => { e.preventDefault(); pick(o); ddFechar(); },
+      onmousemove: () => ddMarcar(k) }, o.t)));
+    (inp.closest("dialog") || document.body).append(el);
+    Object.assign(DD, { el, inp, itens, i: -1, pick });
+  }
+  function ddMarcar(k) { if (!DD.el) return; DD.i = k; [...DD.el.children].forEach((c, j) => c.classList.toggle("on", j === k)); DD.el.children[k]?.scrollIntoView({ block: "nearest" }); }
+  function ddTeclas(e) {
+    if (!DD.el || DD.inp !== e.target) return false;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); ddMarcar(Math.max(0, Math.min(DD.itens.length - 1, DD.i + (e.key === "ArrowDown" ? 1 : -1)))); return true; }
+    if (e.key === "Enter" && DD.i >= 0) { e.preventDefault(); DD.pick(DD.itens[DD.i]); ddFechar(); return true; }
+    if (e.key === "Escape") { ddFechar(); return true; }
+    return false;
+  }
+  window.addEventListener("scroll", (e) => { if (DD.el && !DD.el.contains(e.target)) ddFechar(); }, true);
+  window.addEventListener("resize", ddFechar);
+
+  P.pesquisavel = function (sel, ph) {
+    const inp = P.h("input", { type: "search", autocomplete: "off", placeholder: ph || "Digite parte do nome…", class: "dd-campo" });
+    const box = P.h("span", { class: "dd-box" }, inp, sel);
+    sel.style.display = "none";
+    const opcoes = () => [...sel.options].map((o) => ({ v: o.value, t: o.textContent, vazio: !o.value }));
+    const texto = () => { const o = sel.options[sel.selectedIndex]; return o && o.value ? o.textContent : ""; };
+    const sync = () => { inp.value = texto(); inp.disabled = sel.disabled; };
+    const d = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+    Object.defineProperty(sel, "value", { configurable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, v); sync(); } });
+    const escolher = (o) => { if (d.get.call(sel) !== o.v) { d.set.call(sel, o.v); sel.dispatchEvent(new Event("change", { bubbles: true })); } sync(); };
+    inp.addEventListener("focus", () => { inp.select(); ddAbrir(inp, opcoes(), "", escolher); });
+    inp.addEventListener("input", () => ddAbrir(inp, opcoes(), inp.value, escolher));
+    inp.addEventListener("keydown", (e) => { if (ddTeclas(e)) return; if (e.key === "Enter") e.preventDefault(); });
+    inp.addEventListener("blur", () => setTimeout(() => {
+      if (DD.inp === inp) ddFechar();
+      if (!inp.value.trim() && d.get.call(sel) && [...sel.options].some((o) => !o.value)) escolher({ v: "" });
+      else { const m = opcoes().filter((o) => o.v && casa(o.t, inp.value)); if (inp.value !== texto() && m.length === 1) escolher(m[0]); else sync(); }
+    }, 120));
+    sel.addEventListener("change", sync);
+    new MutationObserver(sync).observe(sel, { childList: true, attributes: true, attributeFilter: ["disabled"] });
+    sync();
+    return box;
+  };
+  // campos com datalist: busca por qualquer parte do texto (a lista nativa só procura pelo começo em alguns celulares)
+  document.addEventListener("focusin", (e) => {
+    const inp = e.target;
+    if (!(inp instanceof HTMLInputElement)) return;
+    if (inp.hasAttribute("list")) { inp.dataset.lista = inp.getAttribute("list"); inp.removeAttribute("list"); inp.autocomplete = "off"; }
+    if (!inp.dataset.lista || inp.dataset.ddOk) return;
+    inp.dataset.ddOk = "1";
+    const opcoes = () => [...(document.getElementById(inp.dataset.lista)?.options || [])].map((o) => ({ v: o.value, t: o.value }));
+    const escolher = (o) => { inp.value = o.v; inp.dispatchEvent(new Event("input", { bubbles: true })); inp.dispatchEvent(new Event("change", { bubbles: true })); };
+    const abrir = () => ddAbrir(inp, opcoes(), inp.value, escolher);
+    inp.addEventListener("focus", abrir);
+    inp.addEventListener("input", (ev) => { if (ev.isTrusted) abrir(); });
+    inp.addEventListener("keydown", ddTeclas);
+    inp.addEventListener("blur", () => setTimeout(() => { if (DD.inp === inp) ddFechar(); }, 120));
+    abrir();
+  });
+
   P.dialogo = function (titulo, corpo, botoes) {
     return new Promise((res) => {
       const d = P.h("dialog", {}, P.h("form", { method: "dialog", class: "dlg" }, P.h("h2", {}, titulo), corpo,

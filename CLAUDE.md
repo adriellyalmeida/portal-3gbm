@@ -11,6 +11,7 @@ Guia para o Claude trabalhar neste repositório. Responda em português.
 - Bibliotecas de PDF ficam em `assets/vendor/` (jsPDF 2.5.1, jspdf-autotable 3.8.2, pdf-lib 1.17.1), não em CDN.
 - Arquivos (anexos e PDFs) ficam no Firestore em pedaços: `arquivos/{id}` + `arquivos/{id}/c/{n}` (base64, 700 mil caracteres por pedaço). Sem Storage (plano gratuito).
 - A segurança está em `firestore.rules`. O e-mail da administração é um marcador no repositório e só é colado no console. **Nunca** coloque e-mails, nomes reais, MF, RPs ou dados do serviço no repositório (é público). Os usuários do modo demonstração são fictícios.
+- Listas de militares: `P.pesquisavel(select)` troca a lista suspensa por um campo de busca (qualquer parte do nome, sem acento) e mantém o select com o valor; campos com `datalist` ganham a mesma busca automaticamente (core.js). Use nas novas listas de nomes.
 - Ao mudar permissões, altere `firestore.rules` e avise a administração para colar a nova versão no console.
 
 ## Perfis

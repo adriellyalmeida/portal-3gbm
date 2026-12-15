@@ -133,7 +133,7 @@
       const r = { d, sv, of: sel(ofs, sv.ofDia?.uid), adj: sel(pracas, sv.adjunto?.uid), aux: sel(pracas, sv.auxiliar?.uid) };
       linhas.push(r);
       tb.append(h("tr", {}, h("td", {}, h("b", {}, d.slice(8)), h("div", { class: "small muted" }, P.diaSemana(d).slice(0, 3))),
-        h("td", { class: "mono" }, sv.numero ? P.pad(sv.numero) : ""), h("td", {}, r.of), h("td", {}, r.adj), h("td", {}, r.aux)));
+        h("td", { class: "mono" }, sv.numero ? P.pad(sv.numero) : ""), h("td", {}, P.pesquisavel(r.of, "—")), h("td", {}, P.pesquisavel(r.adj, "—")), h("td", {}, P.pesquisavel(r.aux, "—"))));
     }
     const salvar = h("button", { class: "primary", onclick: async () => {
       salvar.disabled = true;
