@@ -53,6 +53,16 @@
   const postoUsuario = (u) => norm(u.posto).replace(/\s+/g, "").replace(/^([123])O?/, "$1");
   const semPosto = (t) => norm(t).replace(POSTO_RE, "").trim();
   const nomeExt = (t) => EXT.find((x) => norm(x) === norm(t));
+  // nome na escala: posto abreviado + nome de guerra, sem o quadro (SUB TEN → ST, TEN CEL → TCEL)
+  const ABREV = { "SUB TEN": "ST", "TEN CEL": "TCEL" };
+  const nomeEsc = (u) => [ABREV[u.posto] || u.posto, u.guerra].filter(Boolean).join(" ");
+  const QUADRO_RE = /^(QO[A-Z]*BM|QP[A-Z]*BM|QBM|BM)$/i;
+  // simplifica nomes já gravados ou vindos da planilha no formato antigo
+  const curto = (n) => { let t = String(n || "").replace(/\s+/g, " ").trim();
+    for (const [a, b] of Object.entries(ABREV)) if (t.toUpperCase().startsWith(a + " ")) t = b + t.slice(a.length);
+    const w = t.split(" "), i = w.findIndex((x, k) => k > 0 && k <= 2 && QUADRO_RE.test(x));
+    if (i > 0 && i < w.length - 1) w.splice(i, 1);
+    return w.join(" "); };
   const nomeOf = (t) => OFS.find((x) => norm(x) === norm(t)) || OFS.find((x) => semPosto(x) && semPosto(x) === semPosto(t));
   /* devolve {nome, uid} | {nome, ext:true} | {nome, ext:true, of:true} (lista de Oficiais de Dia, só no CMD DE SOS) | {nome, pend:true} | null (vazio / XXX) */
   function casar(txt, f) {
@@ -60,15 +70,15 @@
     if (!t || /^X+$/i.test(t) || t === "-" || t === "—") return null;
     const ap = CFG.apelidos?.[norm(t)];
     if (ap === "EXT") return { nome: t, ext: true };
-    if (ap) { const u = US.find((x) => x.id === ap); if (u) return { nome: P.nomeMil(u), uid: u.id }; }
-    const direto = US.find((u) => norm(P.nomeMil(u)) === norm(t));
-    if (direto) return { nome: P.nomeMil(direto), uid: direto.id };
+    if (ap) { const u = US.find((x) => x.id === ap); if (u) return { nome: nomeEsc(u), uid: u.id }; }
+    const direto = US.find((u) => norm(P.nomeMil(u)) === norm(t) || norm(nomeEsc(u)) === norm(t));
+    if (direto) return { nome: nomeEsc(direto), uid: direto.id };
     if (f && ehCmd(f) && nomeOf(t)) return { nome: nomeOf(t), ext: true, of: true };
     if (nomeExt(t)) return { nome: nomeExt(t), ext: true };
     const resto = semPosto(t), restoSemIni = resto.replace(/^([A-Z] )+/, "");
     let cands = US.filter((u) => { const g = norm(u.guerra); return g && (g === resto || g === restoSemIni || g.replace(/^([A-Z] )+/, "") === restoSemIni); });
     if (cands.length > 1) { const p = POSTO_DE(t); const c2 = cands.filter((u) => postoUsuario(u) === p); if (c2.length) cands = c2; }
-    if (cands.length === 1) return { nome: P.nomeMil(cands[0]), uid: cands[0].id };
+    if (cands.length === 1) return { nome: nomeEsc(cands[0]), uid: cands[0].id };
     return { nome: t, pend: true };
   }
 
@@ -109,7 +119,7 @@
         porDia[d] && !porDia[d].publicada ? h("div", { class: "small", style: "color:var(--warn)" }, "rascunho") : null)))),
       h("tbody", {}, funcoes.map((f) => h("tr", {}, h("th", { style: "white-space:nowrap;text-align:left" }, f),
         ds.map((d) => { const c = cel(d, f), meu = c?.uid === P.me.id;
-          return h("td", { style: "text-align:center;font-size:.9em" + (c?.ext ? `;background:${VERDE};color:${VERDE_TXT}` : "") + (meu ? ";font-weight:700;outline:2px solid var(--brand)" : "") }, c ? c.nome : ""); })))))));
+          return h("td", { style: "text-align:center;font-size:.9em" + (c?.ext ? `;background:${VERDE};color:${VERDE_TXT}` : "") + (meu ? ";font-weight:700;outline:2px solid var(--brand)" : "") }, c ? curto(c.nome) : ""); })))))));
   }
   async function meusServicos() {
     const ls = (await P.db.list("escala", [["membrosPub", "array-contains", P.me.id]]).catch(() => []))
@@ -131,10 +141,10 @@
     const M = {};
     for (const f of funcoes) { M[f] = {}; for (const d of ds) {
       const it = importado ? importado.mapa[f]?.[d] : (docs[d]?.itens || []).find((i) => norm(i.f) === norm(f));
-      M[f][d] = it ? (it.pend || it.uid || it.ext ? { ...it } : casar(it.nome, f)) : null;
+      M[f][d] = it ? (it.pend || it.uid || it.ext ? { ...it, nome: curto(it.nome) } : casar(it.nome, f)) : null;
     } }
     const verdes = importado?.verdes || new Set();
-    const dl = h("div", {}, h("datalist", { id: "dl-esc" }, [...US.map(P.nomeMil), ...EXT].map((n) => h("option", { value: n }))),
+    const dl = h("div", {}, h("datalist", { id: "dl-esc" }, [...US.map(nomeEsc), ...EXT].map((n) => h("option", { value: n }))),
       // CMD DE SOS: a lista de Oficiais de Dia das Alterações
       h("datalist", { id: "dl-of" }, OFS.map((n) => h("option", { value: n }))));
     const estilo = (inp, v) => { inp.style.background = v?.ext ? VERDE : v?.pend ? "var(--warn-bg)" : ""; inp.style.color = v?.ext ? VERDE_TXT : ""; inp.title = v?.pend ? "Nome não reconhecido: resolva ao salvar" : v?.ext ? "De fora do 3º GBM" : ""; };
@@ -173,7 +183,7 @@
     const doCmd = new Set(Object.entries(M).filter(([f]) => ehCmd(f)).flatMap(([, o]) => Object.values(o)).filter((v) => v?.pend).map((v) => v.nome));
     if (!nomes.length) return true;
     const opc = (n) => { const s = h("select", {}, h("option", { value: "" }, "— escolha —"),
-      doCmd.has(n) ? h("option", { value: "OF" }, "Oficial de Dia (acrescentar à lista)") : null, h("option", { value: "EXT" }, "De fora do 3º GBM (externo)"), US.map((u) => h("option", { value: u.id }, P.nomeMil(u))));
+      doCmd.has(n) ? h("option", { value: "OF" }, "Oficial de Dia (acrescentar à lista)") : null, h("option", { value: "EXT" }, "De fora do 3º GBM (externo)"), US.map((u) => h("option", { value: u.id }, nomeEsc(u))));
       // sugestão: verde na planilha → externo; senão, o mais parecido do efetivo
       const r = semPosto(n), sug = verdes.has(norm(n)) ? null : US.find((u) => norm(u.guerra) && (r.includes(norm(u.guerra)) || norm(u.guerra).includes(r)));
       s.value = sug ? sug.id : doCmd.has(n) ? "OF" : verdes.has(norm(n)) ? "EXT" : ""; return s; };
@@ -258,7 +268,8 @@
     const parte = await P.db.get("partes", d).catch(() => null);
     if (parte && parte.status && parte.status !== "aberta") return [`${P.dataBR(d)}: a parte já está em "${parte.status}", designação não alterada.`];
     const sv = (await P.db.get("servico", d).catch(() => null)) || {};
-    const pessoa = (i) => (i?.uid ? { uid: i.uid, nome: i.nome } : null);
+    // no livro, o nome completo (com o quadro), como nas demais designações
+    const pessoa = (i) => { if (!i?.uid) return null; const u = US.find((x) => x.id === i.uid); return { uid: i.uid, nome: u ? P.nomeMil(u) : i.nome }; };
     const doc = { data: d, ofDia: pessoa(of) || sv.ofDia || null, adjunto: pessoa(adj) || sv.adjunto || null, auxiliar: sv.auxiliar || null };
     if (of && !of.uid) avisos.push(`${P.dataBR(d)}: CMD DE SOS (${of.nome}) sem login no portal; designe o Oficial de Dia em "Designar serviço".`);
     if (adj && !adj.uid) avisos.push(`${P.dataBR(d)}: ADJ/FISCAL (${adj.nome}) sem login no portal; designe o Adjunto em "Designar serviço".`);
