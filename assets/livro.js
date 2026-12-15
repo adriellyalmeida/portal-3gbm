@@ -155,7 +155,18 @@
         rota(P.$("#main"));
       } catch (er) { console.error(er); P.toast("Erro ao salvar: " + er.message, true); salvar.disabled = false; }
     } }, "Salvar mês");
-    main.append(h("section", { class: "panel" }, h("div", { class: "scroll" }, h("table", { class: "t" },
+    // quem está no Pecúlio mas não tem login não pode ser designado (a parte só abre para quem tem login): avisa quem são
+    const aviso = h("div", {});
+    P.db.list("peculio").then((pecs) => {
+      const ids = new Set(us.map((u) => u.id));
+      const sem = pecs.filter((p) => p.guerra && p.posto !== "VOL CIVIL" && !["TRANSFERIDO", "INATIVO"].includes(p.situacao) && !(p.uid && ids.has(p.uid))).sort(P.ordemMil);
+      if (sem.length) aviso.replaceChildren(h("details", { class: "note warn" },
+        h("summary", {}, `${sem.length} militar(es) do Pecúlio não aparecem nas listas porque não têm login ativo`),
+        h("p", { class: "small" }, sem.map((p) => `${p.posto} ${p.guerra}` + (!p.email ? " (sem e-mail)" : p.uid ? " (login desativado)" : "")).join(" · ")),
+        h("p", { class: "small" }, P.isB1() ? ["Corrija o e-mail no ", h("a", { href: "../peculio/" }, "Pecúlio"), " e crie o acesso em ", h("a", { href: "../#/usuarios" }, "Efetivo e acessos"), "."]
+          : "Peça à B1 para criar o acesso (o e-mail precisa estar correto no Pecúlio).")));
+    }).catch(() => {});
+    main.append(aviso, h("section", { class: "panel" }, h("div", { class: "scroll" }, h("table", { class: "t" },
       h("thead", {}, h("tr", {}, ["Dia", "Nº", "Oficial de Dia", "Adjunto", "Auxiliar"].map((t) => h("th", {}, t)))), tb))),
       h("div", { class: "sticky-actions" }, salvar));
   }

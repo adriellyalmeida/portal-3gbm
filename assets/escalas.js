@@ -17,7 +17,20 @@
   let US = [], CFG = { funcoes: FUNCOES_PADRAO, apelidos: {} }, EXT = [], OFS = [];
 
   E.inicio = async function (main) {
-    US = (await P.usuarios()).filter((u) => u.ativo !== false && P.perfilDe(u) !== "voluntario" && u.posto !== "VOL CIVIL");
+    const todos = await P.usuarios();
+    US = todos.filter((u) => u.ativo !== false && P.perfilDe(u) !== "voluntario" && u.posto !== "VOL CIVIL");
+    // quem cadastra vê também o efetivo do Pecúlio que ainda não tem login (id "pec:..."; gravado como `pec`, sem uid)
+    if (P.podeCadastrar()) {
+      const ids = new Set(todos.map((u) => u.id));
+      for (const p of await P.db.list("peculio").catch(() => [])) {
+        if (!p.guerra || p.posto === "VOL CIVIL" || ["TRANSFERIDO", "INATIVO"].includes(p.situacao)) continue;
+        const u = p.uid && ids.has(p.uid) ? US.find((x) => x.id === p.uid) : null;
+        if (u) { u.pecId = p.id; continue; }
+        if (p.uid && ids.has(p.uid)) continue; // login desativado ou de voluntário
+        US.push({ id: "pec:" + p.id, posto: p.posto, quadro: p.quadro, guerra: p.guerra, semLogin: true });
+      }
+      US.sort(P.ordemMil);
+    }
     await carregarCfg();
     const go = () => { window.scrollTo(0, 0); rota(main); };
     window.onhashchange = go; go();
@@ -141,7 +154,9 @@
     const M = {};
     for (const f of funcoes) { M[f] = {}; for (const d of ds) {
       const it = importado ? importado.mapa[f]?.[d] : (docs[d]?.itens || []).find((i) => norm(i.f) === norm(f));
-      M[f][d] = it ? (it.pend || it.uid || it.ext ? { ...it, nome: curto(it.nome) } : casar(it.nome, f)) : null;
+      // gravado sem login (pec): se o militar já ganhou login, passa a valer o login
+      const up = it?.pec && !it.uid ? US.find((u) => u.pecId === it.pec || u.id === "pec:" + it.pec) : null;
+      M[f][d] = !it ? null : up ? { nome: nomeEsc(up), uid: up.id } : it.pend || it.uid || it.ext ? { ...it, nome: curto(it.nome) } : casar(it.nome, f);
     } }
     const verdes = importado?.verdes || new Set();
     const dl = h("div", {}, h("datalist", { id: "dl-esc" }, [...US.map(nomeEsc), ...EXT].map((n) => h("option", { value: n }))),
@@ -183,7 +198,7 @@
     const doCmd = new Set(Object.entries(M).filter(([f]) => ehCmd(f)).flatMap(([, o]) => Object.values(o)).filter((v) => v?.pend).map((v) => v.nome));
     if (!nomes.length) return true;
     const opc = (n) => { const s = h("select", {}, h("option", { value: "" }, "— escolha —"),
-      doCmd.has(n) ? h("option", { value: "OF" }, "Oficial de Dia (acrescentar à lista)") : null, h("option", { value: "EXT" }, "De fora do 3º GBM (externo)"), US.map((u) => h("option", { value: u.id }, nomeEsc(u))));
+      doCmd.has(n) ? h("option", { value: "OF" }, "Oficial de Dia (acrescentar à lista)") : null, h("option", { value: "EXT" }, "De fora do 3º GBM (externo)"), US.map((u) => h("option", { value: u.id }, nomeEsc(u) + (u.semLogin ? " (sem login)" : ""))));
       // sugestão: verde na planilha → externo; senão, o mais parecido do efetivo
       const r = semPosto(n), sug = verdes.has(norm(n)) ? null : US.find((u) => norm(u.guerra) && (r.includes(norm(u.guerra)) || norm(u.guerra).includes(r)));
       s.value = sug ? sug.id : doCmd.has(n) ? "OF" : verdes.has(norm(n)) ? "EXT" : ""; return s; };
@@ -223,7 +238,7 @@
     }
     let n = 0;
     for (const d of ds) {
-      const itens = funcoes.map((f) => M[f][d] && { f, nome: M[f][d].nome, ...(M[f][d].uid ? { uid: M[f][d].uid } : {}), ...(M[f][d].ext ? { ext: true } : {}), ...(M[f][d].of ? { of: true } : {}) }).filter(Boolean);
+      const itens = funcoes.map((f) => M[f][d] && { f, nome: M[f][d].nome, ...(M[f][d].uid ? (M[f][d].uid.startsWith("pec:") ? { pec: M[f][d].uid.slice(4) } : { uid: M[f][d].uid }) : {}), ...(M[f][d].ext ? { ext: true } : {}), ...(M[f][d].of ? { of: true } : {}) }).filter(Boolean);
       const ant = docs[d] || (await P.db.get("escala", d).catch(() => null));
       if (!itens.length && !ant) continue;
       const membros = [...new Set(itens.map((i) => i.uid).filter(Boolean))];
