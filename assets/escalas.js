@@ -82,7 +82,8 @@
     const t = String(txt || "").replace(/\s+/g, " ").trim();
     if (!t || /^X+$/i.test(t) || t === "-" || t === "—") return null;
     const ap = CFG.apelidos?.[norm(t)];
-    if (ap === "EXT") return { nome: t, ext: true };
+    // "de fora" só vale enquanto o nome estiver na lista de externos (a lista manda)
+    if (ap === "EXT" && nomeExt(t)) return { nome: nomeExt(t), ext: true };
     if (ap) { const u = US.find((x) => x.id === ap); if (u) return { nome: nomeEsc(u), uid: u.id }; }
     const direto = US.find((u) => norm(P.nomeMil(u)) === norm(t) || norm(nomeEsc(u)) === norm(t));
     if (direto) return { nome: nomeEsc(direto), uid: direto.id };
@@ -132,8 +133,10 @@
         porDia[d] && !porDia[d].publicada ? h("div", { class: "small", style: "color:var(--warn)" }, "rascunho") : null)))),
       h("tbody", {}, funcoes.map((f) => h("tr", {}, h("th", { style: "white-space:nowrap;text-align:left" }, f),
         ds.map((d) => { const c = cel(d, f), meu = c?.uid === P.me.id;
-          return h("td", { style: "text-align:center;font-size:.9em" + (c?.ext ? `;background:${VERDE};color:${VERDE_TXT}` : "") + (meu ? ";font-weight:700;outline:2px solid var(--brand)" : "") }, c ? curto(c.nome) : ""); })))))));
+          return h("td", { style: "text-align:center;font-size:.9em" + (ehExt(c) ? `;background:${VERDE};color:${VERDE_TXT}` : "") + (meu ? ";font-weight:700;outline:2px solid var(--brand)" : "") }, c ? curto(c.nome) : ""); })))))));
   }
+  // verde só se o nome ainda estiver na lista de externos (ou na de Oficiais de Dia, no CMD DE SOS)
+  const ehExt = (c) => !!c?.ext && !c.uid && !!(nomeExt(c.nome) || (c.of && nomeOf(c.nome)));
   async function meusServicos() {
     const ls = (await P.db.list("escala", [["membrosPub", "array-contains", P.me.id]]).catch(() => []))
       .filter((d) => d.id >= P.hoje()).sort((a, b) => (a.id > b.id ? 1 : -1)).slice(0, 10);
@@ -156,7 +159,7 @@
       const it = importado ? importado.mapa[f]?.[d] : (docs[d]?.itens || []).find((i) => norm(i.f) === norm(f));
       // gravado sem login (pec): se o militar já ganhou login, passa a valer o login
       const up = it?.pec && !it.uid ? US.find((u) => u.pecId === it.pec || u.id === "pec:" + it.pec) : null;
-      M[f][d] = !it ? null : up ? { nome: nomeEsc(up), uid: up.id } : it.pend || it.uid || it.ext ? { ...it, nome: curto(it.nome) } : casar(it.nome, f);
+      M[f][d] = !it ? null : up ? { nome: nomeEsc(up), uid: up.id } : it.pend || it.uid ? { ...it, nome: curto(it.nome) } : casar(it.nome, f); // externo é conferido de novo com a lista atual
     } }
     const verdes = importado?.verdes || new Set();
     const dl = h("div", {}, h("datalist", { id: "dl-esc" }, [...US.map(nomeEsc), ...EXT].map((n) => h("option", { value: n }))),
@@ -230,7 +233,7 @@
     await P.db.set("config", "externosEscala", { lista }); EXT = lista;
   }
   async function gravar(ds, funcoes, M, docs) {
-    const novosExt = [...new Set(Object.values(M).flatMap((o) => Object.values(o)).filter((v) => v?.ext && !v.of && !nomeExt(v.nome)).map((v) => v.nome))];
+    const novosExt = [...new Set(Object.values(M).flatMap((o) => Object.values(o)).filter((v) => v?.novoExt && !nomeExt(v.nome)).map((v) => v.nome))];
     if (novosExt.length) await acrescentarExternos(novosExt);
     if (!CFG.funcoes || funcoes.some((f) => !CFG.funcoes.some((g) => norm(g) === norm(f)))) {
       const fs = [...CFG.funcoes]; for (const f of funcoes) if (!fs.some((g) => norm(g) === norm(f))) fs.push(f);
@@ -371,7 +374,7 @@
         const c = l[j] || {};
         const v = casar(c.v instanceof Date ? "" : c.v, fn);
         // pintado de verde e fora do efetivo: entra como externo (vai para a lista ao salvar); no CMD DE SOS, pergunta (lista de Oficiais de Dia)
-        if (v && c.verde) { verdes.add(norm(v.nome)); if (v.pend && !ehCmd(fn)) { delete v.pend; v.ext = true; } }
+        if (v && c.verde) { verdes.add(norm(v.nome)); if (v.pend && !ehCmd(fn)) { delete v.pend; v.ext = true; v.novoExt = true; } }
         mapa[fn][d] = v;
       }
     }
@@ -390,7 +393,12 @@
             const atual = (await P.db.get("config", "externosEscala").catch(() => null))?.lista || [];
             const lista = [...new Set(ta.value.split("\n").map((n) => n.replace(/\s+/g, " ").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
             if (!P.isAdmin() && atual.some((n) => !lista.includes(n))) throw new Error("Só o Comando remove nomes da lista.");
-            await P.db.set("config", "externosEscala", { lista }); EXT = lista; P.toast("Lista salva."); history.back();
+            await P.db.set("config", "externosEscala", { lista }); EXT = lista;
+            // quem saiu da lista deixa de ser "de fora" também nas escolhas já lembradas
+            const ap = { ...(CFG.apelidos || {}) }; let mudou = false;
+            for (const [k, v] of Object.entries(ap)) if (v === "EXT" && !lista.some((n) => norm(n) === k)) { delete ap[k]; mudou = true; }
+            if (mudou) { await P.db.set("config", "escala", { funcoes: CFG.funcoes, apelidos: ap }); CFG.apelidos = ap; }
+            P.toast("Lista salva. Abra \"Editar semana\" e salve para atualizar as escalas já lançadas."); history.back();
           } catch (e) { P.toast(e.message, true); }
         } }, "Salvar lista"))));
   }
