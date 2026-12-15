@@ -14,7 +14,7 @@
   const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[º°ª]/g, "O").replace(/[^A-Z0-9]+/g, " ").trim();
   const ehCmd = (f) => /^CMD/.test(norm(f));
   const ehAdj = (f) => /^ADJ/.test(norm(f));
-  let US = [], CFG = { funcoes: FUNCOES_PADRAO, apelidos: {} }, EXT = [];
+  let US = [], CFG = { funcoes: FUNCOES_PADRAO, apelidos: {} }, EXT = [], OFS = [];
 
   E.inicio = async function (main) {
     US = (await P.usuarios()).filter((u) => u.ativo !== false && P.perfilDe(u) !== "voluntario" && u.posto !== "VOL CIVIL");
@@ -23,7 +23,9 @@
     window.onhashchange = go; go();
   };
   async function carregarCfg() {
-    const [c, x] = await Promise.all([P.db.get("config", "escala").catch(() => null), P.db.get("config", "externosEscala").catch(() => null)]);
+    const [c, x, o] = await Promise.all([P.db.get("config", "escala").catch(() => null), P.db.get("config", "externosEscala").catch(() => null),
+      P.db.get("config", "oficiaisDia").catch(() => null)]);
+    OFS = (o?.lista || []).slice(); // a mesma lista de Oficiais de Dia das Alterações
     CFG = { funcoes: FUNCOES_PADRAO, apelidos: {}, ...(c || {}) };
     EXT = (x?.lista || []).slice();
   }
@@ -51,8 +53,9 @@
   const postoUsuario = (u) => norm(u.posto).replace(/\s+/g, "").replace(/^([123])O?/, "$1");
   const semPosto = (t) => norm(t).replace(POSTO_RE, "").trim();
   const nomeExt = (t) => EXT.find((x) => norm(x) === norm(t));
-  /* devolve {nome, uid} | {nome, ext:true} | {nome, pend:true} | null (vazio / XXX) */
-  function casar(txt) {
+  const nomeOf = (t) => OFS.find((x) => norm(x) === norm(t)) || OFS.find((x) => semPosto(x) && semPosto(x) === semPosto(t));
+  /* devolve {nome, uid} | {nome, ext:true} | {nome, ext:true, of:true} (lista de Oficiais de Dia, só no CMD DE SOS) | {nome, pend:true} | null (vazio / XXX) */
+  function casar(txt, f) {
     const t = String(txt || "").replace(/\s+/g, " ").trim();
     if (!t || /^X+$/i.test(t) || t === "-" || t === "—") return null;
     const ap = CFG.apelidos?.[norm(t)];
@@ -60,6 +63,7 @@
     if (ap) { const u = US.find((x) => x.id === ap); if (u) return { nome: P.nomeMil(u), uid: u.id }; }
     const direto = US.find((u) => norm(P.nomeMil(u)) === norm(t));
     if (direto) return { nome: P.nomeMil(direto), uid: direto.id };
+    if (f && ehCmd(f) && nomeOf(t)) return { nome: nomeOf(t), ext: true, of: true };
     if (nomeExt(t)) return { nome: nomeExt(t), ext: true };
     const resto = semPosto(t), restoSemIni = resto.replace(/^([A-Z] )+/, "");
     let cands = US.filter((u) => { const g = norm(u.guerra); return g && (g === resto || g === restoSemIni || g.replace(/^([A-Z] )+/, "") === restoSemIni); });
@@ -127,15 +131,17 @@
     const M = {};
     for (const f of funcoes) { M[f] = {}; for (const d of ds) {
       const it = importado ? importado.mapa[f]?.[d] : (docs[d]?.itens || []).find((i) => norm(i.f) === norm(f));
-      M[f][d] = it ? (it.pend || it.uid || it.ext ? { ...it } : casar(it.nome)) : null;
+      M[f][d] = it ? (it.pend || it.uid || it.ext ? { ...it } : casar(it.nome, f)) : null;
     } }
     const verdes = importado?.verdes || new Set();
-    const dl = h("datalist", { id: "dl-esc" }, [...US.map(P.nomeMil), ...EXT].map((n) => h("option", { value: n })));
+    const dl = h("div", {}, h("datalist", { id: "dl-esc" }, [...US.map(P.nomeMil), ...EXT].map((n) => h("option", { value: n }))),
+      // CMD DE SOS: a lista de Oficiais de Dia das Alterações
+      h("datalist", { id: "dl-of" }, OFS.map((n) => h("option", { value: n }))));
     const estilo = (inp, v) => { inp.style.background = v?.ext ? VERDE : v?.pend ? "var(--warn-bg)" : ""; inp.style.color = v?.ext ? VERDE_TXT : ""; inp.title = v?.pend ? "Nome não reconhecido: resolva ao salvar" : v?.ext ? "De fora do 3º GBM" : ""; };
     const tb = h("tbody", {}, funcoes.map((f) => h("tr", {}, h("th", { style: "white-space:nowrap;text-align:left" }, f), ds.map((d) => {
-      const inp = h("input", { list: "dl-esc", value: M[f][d]?.nome || "", style: "min-width:150px;font-size:.9em" });
+      const inp = h("input", { list: ehCmd(f) ? "dl-of" : "dl-esc", value: M[f][d]?.nome || "", style: "min-width:150px;font-size:.9em" });
       estilo(inp, M[f][d]);
-      inp.onchange = () => { M[f][d] = casar(inp.value); if (M[f][d] && !M[f][d].pend) inp.value = M[f][d].nome; estilo(inp, M[f][d]); };
+      inp.onchange = () => { M[f][d] = casar(inp.value, f); if (M[f][d] && !M[f][d].pend) inp.value = M[f][d].nome; estilo(inp, M[f][d]); };
       return h("td", {}, inp);
     }))));
     const salvar = h("button", { class: "primary", onclick: async () => {
@@ -153,7 +159,8 @@
       h("p", { class: "small muted" }, `${semanaTxt(ds)}. Escolha o militar da lista ou digite o nome. `,
         h("span", { style: `background:${VERDE};color:${VERDE_TXT};padding:0 6px;border-radius:4px` }, "Verde"), " = de fora do 3º GBM; ",
         h("span", { style: "background:var(--warn-bg);padding:0 6px;border-radius:4px" }, "amarelo"), " = nome não reconhecido (ao salvar, você diz quem é). ",
-        h("a", { href: "#/externos" }, "Lista de militares de fora")),
+        h("a", { href: "#/externos" }, "Lista de militares de fora"), ". No CMD DE SOS, a lista é a de Oficiais de Dia das ",
+        P.podeCadastrar() ? h("a", { href: "../alteracoes/#/oficiais" }, "Alterações") : "Alterações", "."),
       pend() ? h("div", { class: "note warn" }, `${pend()} nome(s) não reconhecido(s). Ao salvar, você indica quem é cada um (uma vez só: o site lembra nas próximas importações).`) : "",
       dl, h("section", { class: "panel" }, h("div", { style: "overflow-x:auto" }, h("table", { class: "t" },
         h("thead", {}, h("tr", {}, h("th", {}, "Função"), ds.map((d) => h("th", {}, ddmm(d) + " " + P.diaSemana(d).slice(0, 3))))), tb))),
@@ -163,23 +170,34 @@
   // nomes não reconhecidos: quem é do efetivo ou é de fora (fica lembrado em config/escala.apelidos)
   async function resolverPendentes(M, verdes) {
     const nomes = [...new Set(Object.values(M).flatMap((o) => Object.values(o)).filter((v) => v?.pend).map((v) => v.nome))];
+    const doCmd = new Set(Object.entries(M).filter(([f]) => ehCmd(f)).flatMap(([, o]) => Object.values(o)).filter((v) => v?.pend).map((v) => v.nome));
     if (!nomes.length) return true;
-    const opc = (n) => { const s = h("select", {}, h("option", { value: "" }, "— escolha —"), h("option", { value: "EXT" }, "De fora do 3º GBM (externo)"), US.map((u) => h("option", { value: u.id }, P.nomeMil(u))));
+    const opc = (n) => { const s = h("select", {}, h("option", { value: "" }, "— escolha —"),
+      doCmd.has(n) ? h("option", { value: "OF" }, "Oficial de Dia (acrescentar à lista)") : null, h("option", { value: "EXT" }, "De fora do 3º GBM (externo)"), US.map((u) => h("option", { value: u.id }, P.nomeMil(u))));
       // sugestão: verde na planilha → externo; senão, o mais parecido do efetivo
       const r = semPosto(n), sug = verdes.has(norm(n)) ? null : US.find((u) => norm(u.guerra) && (r.includes(norm(u.guerra)) || norm(u.guerra).includes(r)));
-      s.value = sug ? sug.id : verdes.has(norm(n)) ? "EXT" : ""; return s; };
+      s.value = sug ? sug.id : doCmd.has(n) ? "OF" : verdes.has(norm(n)) ? "EXT" : ""; return s; };
     const sels = nomes.map((n) => [n, opc(n)]);
     const r = await P.dialogo("Quem é cada nome?", h("div", { class: "lines", style: "min-width:min(620px,85vw);max-height:60vh;overflow:auto" },
       h("p", { class: "small muted" }, "Estes nomes não bateram com o efetivo. Indique o militar do 3º GBM ou marque como de fora. O site lembra a escolha."),
       sels.map(([n, s]) => h("div", { class: "gf" }, h("b", {}, n), s))), [["Cancelar", null], ["Confirmar", "ok", "primary"]]);
     if (r !== "ok") return false;
     if (sels.some(([, s]) => !s.value)) { P.toast("Indique quem é cada nome (ou marque como de fora).", true); return false; }
-    const apelidos = { ...(CFG.apelidos || {}) }, novosExt = [];
-    for (const [n, s] of sels) { apelidos[norm(n)] = s.value; if (s.value === "EXT" && !nomeExt(n)) novosExt.push(n); }
+    const apelidos = { ...(CFG.apelidos || {}) }, novosExt = [], novosOf = [];
+    for (const [n, s] of sels) {
+      if (s.value === "OF") { if (!nomeOf(n)) novosOf.push(n); continue; }
+      apelidos[norm(n)] = s.value; if (s.value === "EXT" && !nomeExt(n)) novosExt.push(n);
+    }
     await P.db.set("config", "escala", { apelidos }, true); CFG.apelidos = apelidos;
     if (novosExt.length) await acrescentarExternos(novosExt);
-    for (const o of Object.values(M)) for (const d of Object.keys(o)) if (o[d]?.pend) o[d] = casar(o[d].nome);
+    if (novosOf.length) await acrescentarOficiais(novosOf);
+    for (const [f, o] of Object.entries(M)) for (const d of Object.keys(o)) if (o[d]?.pend) o[d] = casar(o[d].nome, f);
     return true;
+  }
+  async function acrescentarOficiais(nomes) {
+    const atual = (await P.db.get("config", "oficiaisDia").catch(() => null))?.lista || [];
+    const lista = [...new Set([...atual, ...nomes.map((n) => n.replace(/\s+/g, " ").trim())])].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    await P.db.set("config", "oficiaisDia", { lista }); OFS = lista;
   }
   async function acrescentarExternos(nomes) {
     const atual = (await P.db.get("config", "externosEscala").catch(() => null))?.lista || [];
@@ -187,7 +205,7 @@
     await P.db.set("config", "externosEscala", { lista }); EXT = lista;
   }
   async function gravar(ds, funcoes, M, docs) {
-    const novosExt = [...new Set(Object.values(M).flatMap((o) => Object.values(o)).filter((v) => v?.ext && !nomeExt(v.nome)).map((v) => v.nome))];
+    const novosExt = [...new Set(Object.values(M).flatMap((o) => Object.values(o)).filter((v) => v?.ext && !v.of && !nomeExt(v.nome)).map((v) => v.nome))];
     if (novosExt.length) await acrescentarExternos(novosExt);
     if (!CFG.funcoes || funcoes.some((f) => !CFG.funcoes.some((g) => norm(g) === norm(f)))) {
       const fs = [...CFG.funcoes]; for (const f of funcoes) if (!fs.some((g) => norm(g) === norm(f))) fs.push(f);
@@ -195,7 +213,7 @@
     }
     let n = 0;
     for (const d of ds) {
-      const itens = funcoes.map((f) => M[f][d] && { f, nome: M[f][d].nome, ...(M[f][d].uid ? { uid: M[f][d].uid } : {}), ...(M[f][d].ext ? { ext: true } : {}) }).filter(Boolean);
+      const itens = funcoes.map((f) => M[f][d] && { f, nome: M[f][d].nome, ...(M[f][d].uid ? { uid: M[f][d].uid } : {}), ...(M[f][d].ext ? { ext: true } : {}), ...(M[f][d].of ? { of: true } : {}) }).filter(Boolean);
       const ant = docs[d] || (await P.db.get("escala", d).catch(() => null));
       if (!itens.length && !ant) continue;
       const membros = [...new Set(itens.map((i) => i.uid).filter(Boolean))];
@@ -325,9 +343,9 @@
       funcoes.push(fn); mapa[fn] = {};
       for (const [j, d] of cols) {
         const c = l[j] || {};
-        const v = casar(c.v instanceof Date ? "" : c.v);
-        // pintado de verde e fora do efetivo: entra como externo (vai para a lista ao salvar)
-        if (v && c.verde) { verdes.add(norm(v.nome)); if (v.pend) { delete v.pend; v.ext = true; } }
+        const v = casar(c.v instanceof Date ? "" : c.v, fn);
+        // pintado de verde e fora do efetivo: entra como externo (vai para a lista ao salvar); no CMD DE SOS, pergunta (lista de Oficiais de Dia)
+        if (v && c.verde) { verdes.add(norm(v.nome)); if (v.pend && !ehCmd(fn)) { delete v.pend; v.ext = true; } }
         mapa[fn][d] = v;
       }
     }
