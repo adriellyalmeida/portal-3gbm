@@ -1,7 +1,8 @@
 /* Módulo Escala (escala de serviço ordinário).
    escala/{AAAA-MM-DD}: itens [{f: função, nome, uid?, ext?}], membros [uids], publicada, membrosPub (= membros quando publicada).
    config/escala: funcoes (linhas da grade), apelidos {texto normalizado: uid | "EXT"} (como cada nome da planilha foi resolvido).
-   config/externosEscala: lista de militares de fora do 3º GBM (aparecem em verde; só acrescentar, só o Comando remove).
+   externos/{id} (Pecúlio › Militares externos, com unidade DGCEP | CFAE): militares de fora do 3º GBM (aparecem em verde).
+   config/externosEscala: lista antiga de nomes, válida até o Comando trazê-la para o cadastro de externos.
    Quem cadastra (B1, voluntário, Comando) importa a planilha ou digita na grade; B1 e Comando publicam:
    a escala fica visível ao efetivo, o CMD DE SOS vira o Oficial de Dia e o ADJ/FISCAL o Adjunto no Livro de Partes,
    e (opcional) sai um comunicado. O militar vê a escala publicada e os seus próximos serviços. */
@@ -14,7 +15,7 @@
   const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[º°ª]/g, "O").replace(/[^A-Z0-9]+/g, " ").trim();
   const ehCmd = (f) => /^CMD/.test(norm(f));
   const ehAdj = (f) => /^ADJ/.test(norm(f));
-  let US = [], CFG = { funcoes: FUNCOES_PADRAO, apelidos: {} }, EXT = [], OFS = [];
+  let US = [], CFG = { funcoes: FUNCOES_PADRAO, apelidos: {} }, EXT = [], XS = [], OFS = [];
 
   E.inicio = async function (main) {
     const todos = await P.usuarios();
@@ -40,7 +41,10 @@
       P.db.get("config", "oficiaisDia").catch(() => null)]);
     OFS = (o?.lista || []).slice(); // a mesma lista de Oficiais de Dia das Alterações
     CFG = { funcoes: FUNCOES_PADRAO, apelidos: {}, ...(c || {}) };
-    EXT = (x?.lista || []).slice();
+    // externos: cadastro do Pecúlio (quem cadastra lê) + nomes da lista antiga ainda não trazidos
+    XS = P.podeCadastrar() ? (await P.db.list("externos").catch(() => [])).map((d) => ({ ...d, nome: nomeEsc(d),
+      alias: [nomeEsc(d), [d.posto, d.quadro, d.guerra].filter(Boolean).join(" "), [ABREV[d.posto] || d.posto, d.quadro, d.guerra].filter(Boolean).join(" ")] })) : [];
+    EXT = [...XS.map((d) => d.nome), ...(x?.lista || []).filter((n) => !XS.some((d) => d.alias.some((a) => norm(a) === norm(n))))];
   }
   function rota(root) {
     const main = h("div", { style: "display:flex;flex-direction:column;gap:18px" });
@@ -65,7 +69,8 @@
     return { TC: "TENCEL", ST: "SUBTEN" }[p] || p.replace(/^([123])O?/, "$1"); };
   const postoUsuario = (u) => norm(u.posto).replace(/\s+/g, "").replace(/^([123])O?/, "$1");
   const semPosto = (t) => norm(t).replace(POSTO_RE, "").trim();
-  const nomeExt = (t) => EXT.find((x) => norm(x) === norm(t));
+  const nomeExt = (t) => XS.find((d) => d.alias.some((a) => norm(a) === norm(t)))?.nome || EXT.find((x) => norm(x) === norm(t));
+  const unidadeExt = (t) => XS.find((d) => d.nome === nomeExt(t))?.unidade || "";
   // nome na escala: posto abreviado + nome de guerra, sem o quadro (SUB TEN → ST, TEN CEL → TCEL)
   const ABREV = { "SUB TEN": "ST", "TEN CEL": "TCEL" };
   const nomeEsc = (u) => [ABREV[u.posto] || u.posto, u.guerra].filter(Boolean).join(" ");
@@ -133,10 +138,11 @@
         porDia[d] && !porDia[d].publicada ? h("div", { class: "small", style: "color:var(--warn)" }, "rascunho") : null)))),
       h("tbody", {}, funcoes.map((f) => h("tr", {}, h("th", { style: "white-space:nowrap;text-align:left" }, f),
         ds.map((d) => { const c = cel(d, f), meu = c?.uid === P.me.id;
-          return h("td", { style: "text-align:center;font-size:.9em" + (ehExt(c) ? `;background:${VERDE};color:${VERDE_TXT}` : "") + (meu ? ";font-weight:700;outline:2px solid var(--brand)" : "") }, c ? curto(c.nome) : ""); })))))));
+          return h("td", { title: ehExt(c) ? "Externo" + (unidadeExt(c.nome) ? " · " + unidadeExt(c.nome) : "") : null, style: "text-align:center;font-size:.9em" + (ehExt(c) ? `;background:${VERDE};color:${VERDE_TXT}` : "") + (meu ? ";font-weight:700;outline:2px solid var(--brand)" : "") }, c ? curto(c.nome) : ""); })))))));
   }
   // verde só se o nome ainda estiver na lista de externos (ou na de Oficiais de Dia, no CMD DE SOS)
-  const ehExt = (c) => !!c?.ext && !c.uid && !!(nomeExt(c.nome) || (c.of && nomeOf(c.nome)));
+  // (o militar não lê o cadastro de externos: para ele vale o que foi gravado)
+  const ehExt = (c) => !!c?.ext && !c.uid && (!P.podeCadastrar() || !!(nomeExt(c.nome) || (c.of && nomeOf(c.nome))));
   async function meusServicos() {
     const ls = (await P.db.list("escala", [["membrosPub", "array-contains", P.me.id]]).catch(() => []))
       .filter((d) => d.id >= P.hoje()).sort((a, b) => (a.id > b.id ? 1 : -1)).slice(0, 10);
@@ -159,7 +165,7 @@
       const it = importado ? importado.mapa[f]?.[d] : (docs[d]?.itens || []).find((i) => norm(i.f) === norm(f));
       // gravado sem login (pec): se o militar já ganhou login, passa a valer o login
       const up = it?.pec && !it.uid ? US.find((u) => u.pecId === it.pec || u.id === "pec:" + it.pec) : null;
-      M[f][d] = !it ? null : up ? { nome: nomeEsc(up), uid: up.id } : it.pend || it.uid ? { ...it, nome: curto(it.nome) } : casar(it.nome, f); // externo é conferido de novo com a lista atual
+      M[f][d] = !it ? null : up ? { nome: nomeEsc(up), uid: up.id } : it.pend || it.uid || it.novoExt ? { ...it, nome: curto(it.nome) } : casar(it.nome, f); // externo é conferido de novo com a lista atual
     } }
     const verdes = importado?.verdes || new Set();
     const dl = h("div", {}, h("datalist", { id: "dl-esc" }, [...US.map(nomeEsc), ...EXT].map((n) => h("option", { value: n }))),
@@ -187,7 +193,7 @@
       h("p", { class: "small muted" }, `${semanaTxt(ds)}. Escolha o militar da lista ou digite o nome. `,
         h("span", { style: `background:${VERDE};color:${VERDE_TXT};padding:0 6px;border-radius:4px` }, "Verde"), " = de fora do 3º GBM; ",
         h("span", { style: "background:var(--warn-bg);padding:0 6px;border-radius:4px" }, "amarelo"), " = nome não reconhecido (ao salvar, você diz quem é). ",
-        h("a", { href: "#/externos" }, "Lista de militares de fora"), ". No CMD DE SOS, a lista é a de Oficiais de Dia das ",
+        h("a", { href: "../peculio/#/externos" }, "Militares externos (Pecúlio)"), ". No CMD DE SOS, a lista é a de Oficiais de Dia das ",
         P.podeCadastrar() ? h("a", { href: "../alteracoes/#/oficiais" }, "Alterações") : "Alterações", "."),
       pend() ? h("div", { class: "note warn" }, `${pend()} nome(s) não reconhecido(s). Ao salvar, você indica quem é cada um (uma vez só: o site lembra nas próximas importações).`) : "",
       dl, h("section", { class: "panel" }, h("div", { style: "overflow-x:auto" }, h("table", { class: "t" },
@@ -201,20 +207,22 @@
     const doCmd = new Set(Object.entries(M).filter(([f]) => ehCmd(f)).flatMap(([, o]) => Object.values(o)).filter((v) => v?.pend).map((v) => v.nome));
     if (!nomes.length) return true;
     const opc = (n) => { const s = h("select", {}, h("option", { value: "" }, "— escolha —"),
-      doCmd.has(n) ? h("option", { value: "OF" }, "Oficial de Dia (acrescentar à lista)") : null, h("option", { value: "EXT" }, "De fora do 3º GBM (externo)"), US.map((u) => h("option", { value: u.id }, nomeEsc(u) + (u.semLogin ? " (sem login)" : ""))));
+      doCmd.has(n) ? h("option", { value: "OF" }, "Oficial de Dia (acrescentar à lista)") : null, h("option", { value: "EXT:DGCEP" }, "Externo · DGCEP"), h("option", { value: "EXT:CFAE" }, "Externo · CFAE"),
+      verdes.has(norm(n)) ? h("option", { value: "EXT:" }, "Externo · unidade a completar") : null, US.map((u) => h("option", { value: u.id }, nomeEsc(u) + (u.semLogin ? " (sem login)" : ""))));
       // sugestão: verde na planilha → externo; senão, o mais parecido do efetivo
       const r = semPosto(n), sug = verdes.has(norm(n)) ? null : US.find((u) => norm(u.guerra) && (r.includes(norm(u.guerra)) || norm(u.guerra).includes(r)));
-      s.value = sug ? sug.id : doCmd.has(n) ? "OF" : verdes.has(norm(n)) ? "EXT" : ""; return s; };
+      s.value = sug ? sug.id : doCmd.has(n) ? "OF" : verdes.has(norm(n)) ? "EXT:" : ""; return s; };
     const sels = nomes.map((n) => [n, opc(n)]);
     const r = await P.dialogo("Quem é cada nome?", h("div", { class: "lines", style: "min-width:min(620px,85vw);max-height:60vh;overflow:auto" },
-      h("p", { class: "small muted" }, "Estes nomes não bateram com o efetivo. Indique o militar do 3º GBM ou marque como de fora. O site lembra a escolha."),
+      h("p", { class: "small muted" }, "Estes nomes não bateram com o efetivo. Indique o militar do 3º GBM ou marque como externo (com a unidade): ele entra no cadastro de Militares externos do Pecúlio. O site lembra a escolha."),
       sels.map(([n, s]) => h("div", { class: "gf" }, h("b", {}, n), P.pesquisavel(s)))), [["Cancelar", null], ["Confirmar", "ok", "primary"]]);
     if (r !== "ok") return false;
     if (sels.some(([, s]) => !s.value)) { P.toast("Indique quem é cada nome (ou marque como de fora).", true); return false; }
     const apelidos = { ...(CFG.apelidos || {}) }, novosExt = [], novosOf = [];
     for (const [n, s] of sels) {
       if (s.value === "OF") { if (!nomeOf(n)) novosOf.push(n); continue; }
-      apelidos[norm(n)] = s.value; if (s.value === "EXT" && !nomeExt(n)) novosExt.push(n);
+      if (s.value.startsWith("EXT:")) { apelidos[norm(n)] = "EXT"; if (!nomeExt(n)) novosExt.push([n, s.value.slice(4)]); continue; }
+      apelidos[norm(n)] = s.value;
     }
     await P.db.set("config", "escala", { apelidos }, true); CFG.apelidos = apelidos;
     if (novosExt.length) await acrescentarExternos(novosExt);
@@ -227,13 +235,16 @@
     const lista = [...new Set([...atual, ...nomes.map((n) => n.replace(/\s+/g, " ").trim())])].sort((a, b) => a.localeCompare(b, "pt-BR"));
     await P.db.set("config", "oficiaisDia", { lista }); OFS = lista;
   }
-  async function acrescentarExternos(nomes) {
-    const atual = (await P.db.get("config", "externosEscala").catch(() => null))?.lista || [];
-    const lista = [...new Set([...atual, ...nomes.map((n) => n.replace(/\s+/g, " ").trim())])].sort((a, b) => a.localeCompare(b, "pt-BR"));
-    await P.db.set("config", "externosEscala", { lista }); EXT = lista;
+  // novos externos entram no cadastro do Pecúlio (externos/{id}); [nome, unidade] ("" = a completar)
+  async function acrescentarExternos(pares) {
+    for (const [n, unidade] of pares) {
+      if (nomeExt(n)) continue;
+      await P.db.add("externos", { ...EF.partirNome(n), unidade: unidade || "", criadoEm: P.agora(), criadoPor: P.me.id });
+    }
+    await carregarCfg();
   }
   async function gravar(ds, funcoes, M, docs) {
-    const novosExt = [...new Set(Object.values(M).flatMap((o) => Object.values(o)).filter((v) => v?.novoExt && !nomeExt(v.nome)).map((v) => v.nome))];
+    const novosExt = [...new Set(Object.values(M).flatMap((o) => Object.values(o)).filter((v) => v?.novoExt && !nomeExt(v.nome)).map((v) => v.nome))].map((n) => [n, ""]);
     if (novosExt.length) await acrescentarExternos(novosExt);
     if (!CFG.funcoes || funcoes.some((f) => !CFG.funcoes.some((g) => norm(g) === norm(f)))) {
       const fs = [...CFG.funcoes]; for (const f of funcoes) if (!fs.some((g) => norm(g) === norm(f))) fs.push(f);
@@ -382,24 +393,6 @@
     return { dias, funcoes, mapa, verdes };
   }
 
-  /* ---------- lista de externos ---------- */
-  async function telaExternos(main) {
-    const ta = h("textarea", { rows: Math.max(8, EXT.length + 3) }); ta.value = EXT.join("\n");
-    main.append(h("div", { class: "row spread" }, h("h2", {}, "Militares de fora do 3º GBM"), h("a", { class: "btn", href: "#/" }, "Voltar")),
-      h("section", { class: "panel" }, h("p", { class: "small muted" }, "Um por linha, como aparece na escala (ex.: 2º SGT FULANO). Aparecem em verde e não recebem avisos do portal. " + (P.isAdmin() ? "" : "Você pode acrescentar; só o Comando remove nomes.")),
-        h("label", { class: "f" }, "Externos", ta),
-        h("div", { class: "row" }, h("button", { class: "primary", onclick: async () => {
-          try {
-            const atual = (await P.db.get("config", "externosEscala").catch(() => null))?.lista || [];
-            const lista = [...new Set(ta.value.split("\n").map((n) => n.replace(/\s+/g, " ").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
-            if (!P.isAdmin() && atual.some((n) => !lista.includes(n))) throw new Error("Só o Comando remove nomes da lista.");
-            await P.db.set("config", "externosEscala", { lista }); EXT = lista;
-            // quem saiu da lista deixa de ser "de fora" também nas escolhas já lembradas
-            const ap = { ...(CFG.apelidos || {}) }; let mudou = false;
-            for (const [k, v] of Object.entries(ap)) if (v === "EXT" && !lista.some((n) => norm(n) === k)) { delete ap[k]; mudou = true; }
-            if (mudou) { await P.db.set("config", "escala", { funcoes: CFG.funcoes, apelidos: ap }); CFG.apelidos = ap; }
-            P.toast("Lista salva. Abra \"Editar semana\" e salve para atualizar as escalas já lançadas."); history.back();
-          } catch (e) { P.toast(e.message, true); }
-        } }, "Salvar lista"))));
-  }
+  // a antiga tela da lista de externos agora é a aba do Pecúlio
+  function telaExternos() { location.replace("../peculio/#/externos"); }
 })();

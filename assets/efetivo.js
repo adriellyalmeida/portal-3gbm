@@ -62,6 +62,13 @@
     for (const [r, p] of R) { const m = s.match(r); if (m) return { posto: p, quadro: s.slice(m[0].length).trim() }; }
     return { posto: "", quadro: "" };
   };
+  // "ST RR FULANO DE TAL" → {posto: "SUB TEN", quadro: "RR", guerra: "FULANO DE TAL"} (nomes digitados na escala)
+  EF.partirNome = function (txt) {
+    const pq = EF.posto(txt);
+    const w = (pq.posto ? pq.quadro : limpa(txt).toUpperCase()).split(/\s+/).filter(Boolean);
+    let k = 0; while (k < w.length - 1 && /^(RR|COV|BM|QBM|QO[A-Z]*BM|QP[A-Z]*BM|Q[A-Z]+\/[A-Z]+)$/.test(w[k])) k++;
+    return { posto: pq.posto, quadro: w.slice(0, k).join(" "), guerra: w.slice(k).join(" ") };
+  };
 
   /* ---------- CSV ---------- */
   EF.csv = function (txt) {

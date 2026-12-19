@@ -92,6 +92,12 @@ service cloud.firestore {
     }
 
     // pecúlio (dados pessoais do efetivo): quem cadastra (Comando, B1 e auxiliares, voluntários); só o Comando exclui
+    // militares externos (de outras unidades, na escala): mesmo acesso do pecúlio
+    match /externos/{id} {
+      allow read, create, update: if cad();
+      allow delete: if admin();
+    }
+
     match /peculio/{id} {
       allow read, create, update: if cad();
       allow delete: if admin();

@@ -17,8 +17,13 @@
     const hs = location.hash.replace(/^#\/?/, "").split("/");
     if (hs[0] === "novo") return ficha(main, null);
     if (hs[0] === "editar" && hs[1]) return ficha(main, hs[1]);
+    if (hs[0] === "externos") return externos(main);
     return lista(main);
   }
+  // abas: efetivo do 3º GBM | militares externos
+  const abas = (atual) => h("div", { class: "row", style: "gap:6px" },
+    [["efetivo", "#/", "Efetivo do 3º GBM"], ["externos", "#/externos", "Militares externos"]].map(([k, href, t]) =>
+      h("a", { class: "btn" + (k === atual ? " primary" : ""), href }, t)));
   const nomeP = (p) => [p.posto, p.quadro, p.guerra].filter(Boolean).join(" ");
   const ordem = (a, b) => (a.antiguidade || 999) - (b.antiguidade || 999) || P.ordemMil(a, b);
 
@@ -30,7 +35,7 @@
     const fPend = h("select", {}, [["", "Todos"], ["sim", "Com campos a completar"], ["nao", "Completos"], ["login", "Sem login"]].map(([v, t]) => h("option", { value: v }, t)));
     fSit.value = F.sit; fPend.value = F.pend;
     const res = h("section", { class: "panel" }, h("p", { class: "muted" }, "Carregando…"));
-    main.append(
+    main.append(abas("efetivo"),
       h("div", { class: "row spread" }, h("h2", {}, "Pecúlio"), h("div", { class: "row" }, h("a", { class: "btn primary", href: "#/novo" }, "+ Novo militar"))),
       EF.formImportar(() => carregar()),
       h("section", { class: "panel" }, h("div", { class: "gf" }, h("label", { class: "f" }, "Buscar", busca), h("label", { class: "f" }, "Situação", fSit), h("label", { class: "f" }, "Cadastro", fPend))),
@@ -80,6 +85,99 @@
       P.baixar(new TextEncoder().encode("﻿" + linhas.join("\r\n")), `peculio_3gbm_${P.hoje()}.csv`, "text/csv;charset=utf-8");
     }
     busca.oninput = mostrar; fSit.onchange = fPend.onchange = mostrar;
+    await carregar();
+  }
+
+  /* ---------- militares externos (de fora do 3º GBM que tiram serviço na escala) ----------
+     externos/{id}: posto, quadro, guerra, nome, unidade (DGCEP | CFAE), mf, telefone, obs. Usados pela Escala (em verde). */
+  const UNIDADES = ["DGCEP", "CFAE"];
+  async function externos(main) {
+    const busca = h("input", { type: "search", placeholder: "Nome, posto, unidade, telefone…" });
+    const fUn = h("select", {}, h("option", { value: "" }, "Todas"), UNIDADES.map((u) => h("option", { value: u }, u)), h("option", { value: "-" }, "Sem unidade (a completar)"));
+    const res = h("section", { class: "panel" }, h("p", { class: "muted" }, "Carregando…"));
+    const antigos = h("div", {});
+    main.append(abas("externos"),
+      h("div", { class: "row spread" }, h("h2", {}, "Militares externos"), h("button", { class: "primary", onclick: () => editarExt(null) }, "+ Novo militar externo")),
+      h("p", { class: "small muted" }, "Militares de outras unidades que tiram serviço na escala do 3º GBM. Na Escala aparecem em verde e não recebem avisos do portal."),
+      antigos,
+      h("section", { class: "panel" }, h("div", { class: "gf" }, h("label", { class: "f" }, "Buscar", busca), h("label", { class: "f" }, "Unidade", fUn))), res);
+    let xs = [];
+    async function carregar() {
+      xs = (await P.db.list("externos")).sort(P.ordemMil);
+      mostrar(); await listaAntiga();
+    }
+    function mostrar() {
+      const q = sa(busca.value.trim());
+      const ls = xs.filter((x) => (!fUn.value || (fUn.value === "-" ? !x.unidade : x.unidade === fUn.value)) && (!q || sa([nomeP(x), x.nome, x.unidade, x.telefone].join(" ")).includes(q)));
+      const semUn = xs.filter((x) => !x.unidade).length;
+      res.replaceChildren(h("h3", {}, `${ls.length} de ${xs.length} militares externos` + (semUn ? ` · ${semUn} sem unidade` : "")),
+        !xs.length ? h("p", { class: "muted" }, "Nenhum militar externo cadastrado.") :
+        h("div", { class: "scroll" }, h("table", { class: "t" },
+          h("thead", {}, h("tr", {}, ["Militar", "Unidade", "MF", "Telefone", "Observações", ""].map((t) => h("th", {}, t)))),
+          h("tbody", {}, ls.map((x) => h("tr", {},
+            h("td", {}, h("b", {}, nomeP(x)), x.nome ? h("div", { class: "small muted" }, x.nome) : null),
+            h("td", {}, x.unidade ? h("span", { class: "chip info" }, x.unidade) : h("span", { class: "chip warn" }, "a completar")),
+            h("td", { class: "mono small" }, x.mf || ""), h("td", { class: "small" }, x.telefone || ""), h("td", { class: "small" }, x.obs || ""),
+            h("td", {}, h("div", { class: "row", style: "gap:4px;justify-content:flex-end" },
+              h("button", { class: "ghost", onclick: () => editarExt(x) }, "Editar"),
+              P.isAdmin() ? h("button", { class: "ghost danger", onclick: () => excluirExt(x) }, "Excluir") : null))))))));
+    }
+    // nomes da lista antiga da Escala (config/externosEscala) que ainda não estão aqui: o Comando traz para cá
+    async function listaAntiga() {
+      const lista = (await P.db.get("config", "externosEscala").catch(() => null))?.lista || [];
+      if (!lista.length) return antigos.replaceChildren();
+      antigos.replaceChildren(h("div", { class: "note warn" },
+        h("p", {}, h("b", {}, `${lista.length} nome(s) na lista antiga de militares de fora da Escala: `), lista.join(" · ")),
+        P.isAdmin() ? h("p", { class: "small" }, "Apague primeiro os que não são de fora (ou ajuste-os depois aqui) e traga os demais para este cadastro. A lista antiga deixa de existir.") :
+          h("p", { class: "small" }, "O Comando traz estes nomes para o cadastro de externos."),
+        P.isAdmin() ? h("div", { class: "row" }, h("button", { class: "primary", onclick: async () => {
+          const ta = h("textarea", { rows: Math.min(14, lista.length + 2) }); ta.value = lista.join("\n");
+          const un = h("select", {}, h("option", { value: "" }, "— a completar —"), UNIDADES.map((u) => h("option", { value: u }, u)));
+          if ((await P.dialogo("Trazer da lista antiga", h("div", { class: "lines" }, h("p", { class: "small muted" }, "Um por linha (posto e nome de guerra). Apague quem não é de fora."),
+            ta, h("label", { class: "f" }, "Unidade de todos (pode ajustar depois)", un)), [["Cancelar", null], ["Trazer", "ok", "primary"]])) !== "ok") return;
+          try {
+            for (const n of ta.value.split("\n").map((x) => x.trim()).filter(Boolean)) {
+              const d = EF.partirNome(n);
+              if (xs.some((x) => sa(nomeP(x)) === sa([d.posto, d.quadro, d.guerra].filter(Boolean).join(" ")))) continue;
+              await P.db.add("externos", { ...d, unidade: un.value, criadoEm: P.agora(), criadoPor: P.me.id });
+            }
+            await P.db.set("config", "externosEscala", { lista: [] });
+            P.toast("Lista trazida para o cadastro de externos."); carregar();
+          } catch (e) { P.toast("Erro: " + e.message, true); }
+        } }, "Trazer para o cadastro")) : null));
+    }
+    async function editarExt(x) {
+      const v = x || { unidade: "" };
+      const f = { posto: h("select", {}, h("option", { value: "" }, "—"), P.POSTOS.filter((p) => p !== "VOL CIVIL").map((p) => h("option", { value: p }, p))),
+        quadro: h("input", { value: v.quadro || "" }), guerra: h("input", { value: v.guerra || "" }), nome: h("input", { value: v.nome || "" }),
+        unidade: h("select", {}, h("option", { value: "" }, "— escolha —"), UNIDADES.map((u) => h("option", { value: u }, u))),
+        mf: h("input", { value: v.mf || "", placeholder: "0000000/0" }), telefone: h("input", { value: v.telefone || "", placeholder: "(91) 90000-0000" }),
+        obs: h("input", { value: v.obs || "" }) };
+      f.posto.value = v.posto || ""; f.unidade.value = v.unidade || "";
+      const lb = (t, e) => h("label", { class: "f" }, t, e);
+      const aviso = h("div", {});
+      for (;;) {
+        const r = await P.dialogo(x ? "Editar militar externo" : "Novo militar externo", h("div", { class: "lines", style: "min-width:min(560px,85vw)" }, aviso,
+          h("div", { class: "gf" }, lb("Posto/graduação", f.posto), lb("Quadro", f.quadro), lb("Nome de guerra", f.guerra)),
+          lb("Nome completo", f.nome), h("div", { class: "gf" }, lb("Unidade", f.unidade), lb("MF", f.mf), lb("Telefone", f.telefone)), lb("Observações", f.obs)),
+          [["Cancelar", null], ["Salvar", "ok", "primary"]]);
+        if (r !== "ok") return;
+        const d = Object.fromEntries(Object.entries(f).map(([k, e]) => [k, e.value.trim()]));
+        d.guerra = d.guerra.toUpperCase(); d.quadro = d.quadro.toUpperCase();
+        if (!d.posto || !d.guerra || !d.unidade) { aviso.replaceChildren(h("div", { class: "note warn" }, "Preencha posto, nome de guerra e unidade.")); continue; }
+        try {
+          if (x) await P.db.update("externos", x.id, { ...d, atualizadoEm: P.agora(), atualizadoPor: P.me.id });
+          else await P.db.add("externos", { ...d, criadoEm: P.agora(), criadoPor: P.me.id });
+          P.toast("Salvo."); return carregar();
+        } catch (e) { aviso.replaceChildren(h("div", { class: "note warn" }, "Erro ao salvar: " + e.message)); }
+      }
+    }
+    async function excluirExt(x) {
+      if ((await P.dialogo("Excluir militar externo", h("p", {}, `Excluir ${nomeP(x)} do cadastro de externos? Nas escalas já lançadas o nome continua, mas deixa de aparecer em verde.`),
+        [["Cancelar", null], ["Excluir", "ok", "danger"]])) !== "ok") return;
+      await P.db.del("externos", x.id); P.toast("Excluído."); carregar();
+    }
+    busca.oninput = mostrar; fUn.onchange = mostrar;
     await carregar();
   }
 
