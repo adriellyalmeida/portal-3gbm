@@ -437,7 +437,7 @@
         try { await P.db.resetSenha(e.value.trim()); P.toast("Enviamos um e-mail para redefinir a senha."); } catch (er) { msg.textContent = "Não foi possível enviar: " + er.message; }
       } }, "Esqueci a senha"));
     const main2 = P.$("#main"); main2.append(P.h("div", { class: "center" }, f));
-    P.$("#nav").innerHTML = "";
+    const nav0 = P.$("#nav"); if (nav0) nav0.innerHTML = "";
     if (P.DEMO) {
       const demo = P.h("div", { class: "panel login" }, P.h("h3", {}, "Entrar como (demonstração)"));
       P.db.list("usuarios").then((us) => us.sort(P.ordemMil).forEach((u) =>

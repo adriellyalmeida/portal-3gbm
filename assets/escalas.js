@@ -195,16 +195,19 @@
   }
   /* folga mínima: quem tira um dia não entra no dia seguinte (vale para a escala e para as trocas) */
   let ESC = {}; // dia → doc da escala (semana aberta + vizinhos), para conferir a folga
+  // a guarda é escala extra: não entra na regra da folga (nem como serviço do dia, nem do dia vizinho)
+  const ehGuarda = (f) => /GUARDA/.test(norm(f));
+  const itensFolga = (doc) => (doc?.itens || []).filter((i) => !ehGuarda(i.f));
   const chaveMil = (c) => c.uid || (c.pec ? "pec:" + c.pec : "") || "n:" + norm(curto(c.nome));
-  const semFolga = (c, d, esc) => [P.isoAdd(d, -1), P.isoAdd(d, 1)].filter((x) => (esc[x]?.itens || []).some((i) => chaveMil(i) === chaveMil(c)));
+  const semFolga = (c, d, esc) => ehGuarda(c.f) ? [] : [P.isoAdd(d, -1), P.isoAdd(d, 1)].filter((x) => itensFolga(esc[x]).some((i) => chaveMil(i) === chaveMil(c)));
   const semFolgaLista = (ds, esc) => {
     const out = [];
-    for (const d of ds) { const prox = P.isoAdd(d, 1); for (const c of esc[d]?.itens || []) {
-      const o = (esc[prox]?.itens || []).find((i) => chaveMil(i) === chaveMil(c));
+    for (const d of ds) { const prox = P.isoAdd(d, 1); for (const c of itensFolga(esc[d])) {
+      const o = itensFolga(esc[prox]).find((i) => chaveMil(i) === chaveMil(c));
       if (o && !out.some((t) => t.startsWith(curto(c.nome) + ": " + ddmm(d)))) out.push(`${curto(c.nome)}: ${ddmm(d)} (${c.f}) e ${ddmm(prox)} (${o.f})`);
     } }
-    if (ds.length && !ds.includes(P.isoAdd(ds[0], -1))) { const ant = P.isoAdd(ds[0], -1); for (const c of esc[ant]?.itens || []) {
-      const o = (esc[ds[0]]?.itens || []).find((i) => chaveMil(i) === chaveMil(c));
+    if (ds.length && !ds.includes(P.isoAdd(ds[0], -1))) { const ant = P.isoAdd(ds[0], -1); for (const c of itensFolga(esc[ant])) {
+      const o = itensFolga(esc[ds[0]]).find((i) => chaveMil(i) === chaveMil(c));
       if (o) out.unshift(`${curto(c.nome)}: ${ddmm(ant)} (${c.f}) e ${ddmm(ds[0])} (${o.f})`); } }
     return out;
   };

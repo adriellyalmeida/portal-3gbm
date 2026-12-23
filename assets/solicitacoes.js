@@ -235,14 +235,15 @@
     if (x.tipo !== "troca") return [];
     const dias = [...new Set([x.data, x.dataColega].filter(Boolean).flatMap((d) => [P.isoAdd(d, -1), d, P.isoAdd(d, 1)]))];
     const esc = Object.fromEntries(await Promise.all(dias.map(async (d) => [d, (await P.db.get("escala", d).catch(() => null))?.itens || []])));
-    const quem = (uid, d) => (esc[d] || []).some((i) => i.uid === uid);
+    const guarda = (f) => /GUARDA/i.test(String(f || "")); // escala extra: fora da regra da folga
+    const quem = (uid, d) => (esc[d] || []).some((i) => i.uid === uid && !guarda(i.f));
     const troca = (d, f, de, para) => { esc[d] = (esc[d] || []).map((i) => (i.f === f && i.uid === de ? { ...i, uid: para } : i)); };
     troca(x.data, x.funcao, x.uid, x.colegaUid);
     if (x.dataColega) troca(x.dataColega, x.funcaoColega, x.colegaUid, x.uid);
     const out = [], ddmm = (d) => d.slice(8) + "/" + d.slice(5, 7);
     const conf = (uid, nome, d) => { for (const v of [P.isoAdd(d, -1), P.isoAdd(d, 1)]) if (quem(uid, v)) out.push(`${nome} tiraria ${ddmm(d)} e também está escalado em ${ddmm(v)}: sem o dia de folga.`); };
-    conf(x.colegaUid, x.colegaNome + " (substituto)", x.data);
-    if (x.dataColega) conf(x.uid, x.nome, x.dataColega);
+    if (!guarda(x.funcao)) conf(x.colegaUid, x.colegaNome + " (substituto)", x.data);
+    if (x.dataColega && !guarda(x.funcaoColega)) conf(x.uid, x.nome, x.dataColega);
     return out;
   }
 
