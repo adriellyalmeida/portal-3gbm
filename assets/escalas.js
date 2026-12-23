@@ -432,7 +432,8 @@
   }
   // verde só se o nome ainda estiver na lista de externos (ou na de Oficiais de Dia, no CMD DE SOS)
   // (o militar não lê o cadastro de externos: para ele vale o que foi gravado)
-  const ehExt = (c) => !!c?.ext && !c.uid && (!P.podeCadastrar() || !!(nomeExt(c.nome) || (c.of && nomeOf(c.nome))));
+  // o CMD DE SOS (oficiais de dia, de fora do 3º GBM) fica sem cor; só os militares do Ensino ficam em rosa
+  const ehExt = (c) => !!c?.ext && !c.of && !ehCmd(c.f || "") && !c.uid && (!P.podeCadastrar() || !!nomeExt(c.nome));
   async function meusServicos() {
     const ls = (await P.db.list("escala", [["membrosPub", "array-contains", P.me.id]]).catch(() => []))
       .filter((d) => d.id >= P.hoje()).sort((a, b) => (a.id > b.id ? 1 : -1)).slice(0, 8);
@@ -463,7 +464,7 @@
     const dl = h("div", {}, h("datalist", { id: "dl-esc" }, [...US.map(nomeEsc), ...EXT].map((n) => h("option", { value: n }))),
       // CMD DE SOS: a lista de Oficiais de Dia das Alterações
       h("datalist", { id: "dl-of" }, OFS.map((n) => h("option", { value: n }))));
-    const estilo = (inp, v) => { inp.style.background = v?.ext ? VERDE : v?.pend ? "var(--warn-bg)" : ""; inp.style.color = v?.ext ? VERDE_TXT : ""; inp.title = v?.pend ? "Nome não reconhecido: resolva ao salvar" : v?.ext ? "De fora do 3º GBM" : ""; };
+    const estilo = (inp, v) => { const cor = v?.ext && !v.of; inp.style.background = cor ? VERDE : v?.pend ? "var(--warn-bg)" : ""; inp.style.color = cor ? VERDE_TXT : ""; inp.title = v?.pend ? "Nome não reconhecido: resolva ao salvar" : v?.ext ? "De fora do 3º GBM" : ""; };
     const tb = h("tbody", {}, funcoes.map((f) => h("tr", {}, h("th", { style: "white-space:nowrap;text-align:left" }, f), ds.map((d) => {
       const inp = h("input", { list: ehCmd(f) ? "dl-of" : "dl-esc", value: M[f][d]?.nome || "", style: "min-width:150px;font-size:.9em" });
       estilo(inp, M[f][d]);
