@@ -204,15 +204,12 @@
     if (!marcadas.some((m) => m.b)) return [{ t: a.posto || "", b: true }, { t: String(a.guerra || "").toUpperCase(), b: true }];
     return [{ t: a.posto || "", b: true }, ...marcadas];
   }
-  const assinEl = (a) => h("div", { class: "ass" }, h("div", { class: "ass-l" }),
-    h("div", { class: "ass-n" }, (partesAssin(a) || [{ t: "\u00a0", b: false }]).flatMap((p, i) => [i ? " " : "", p.b ? h("b", {}, p.t) : p.t])),
-    h("div", { class: "ass-c" }, a.cargo || ""));
   function rodapeEl(rp) {
     return h("div", { class: "esc-rod" },
       rp.afast.length ? h("div", { class: "rod-b" }, h("h4", {}, "Afastamentos"), h("table", { class: "rod-af" },
         h("tbody", {}, rp.afast.map((a) => h("tr", {}, h("td", {}, h("b", {}, curto(a.nome))), h("td", {}, a.motivo || ""), h("td", {}, periodoAf(a))))))) : null,
-      rp.obs.length ? h("div", { class: "rod-b" }, rp.obs.map((o, i) => h("p", { class: "rod-o" }, h("b", {}, `OBS.${rp.obs.length > 1 ? i + 1 : ""}: `), o))) : null,
-      rp.assin.length ? h("div", { class: "rod-ass" }, rp.assin.map(assinEl)) : null);
+      rp.obs.length ? h("div", { class: "rod-b" }, rp.obs.map((o, i) => h("p", { class: "rod-o" }, h("b", {}, `OBS.${rp.obs.length > 1 ? i + 1 : ""}: `), o))) : null);
+    // as assinaturas saem só no PDF
   }
   // diálogo de quem cadastra: afastamentos da semana, observações e assinaturas
   async function editarRodape(ds, porDia) {
