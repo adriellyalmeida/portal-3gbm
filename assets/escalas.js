@@ -1,7 +1,7 @@
 /* Módulo Escala (escala de serviço ordinário).
    escala/{AAAA-MM-DD}: itens [{f: função, nome, uid?, ext?}], membros [uids], publicada, membrosPub (= membros quando publicada).
    config/escala: funcoes (linhas da grade), apelidos {texto normalizado: uid | "EXT"} (como cada nome da planilha foi resolvido).
-   externos/{id} (Pecúlio › Militares externos, com unidade DGCEP | CFAE): militares de fora do 3º GBM (aparecem em verde).
+   externos/{id} (Pecúlio › Militares externos, com unidade DGCEP | CFAE): militares de fora do 3º GBM (aparecem em rosa-claro; na planilha vêm em verde).
    config/externosEscala: lista antiga de nomes, válida até o Comando trazê-la para o cadastro de externos.
    Quem cadastra (B1, voluntário, Comando) importa a planilha ou digita na grade; B1 e Comando publicam:
    a escala fica visível ao efetivo, o CMD DE SOS vira o Oficial de Dia e o ADJ/FISCAL o Adjunto no Livro de Partes,
@@ -11,7 +11,7 @@
   const E = (window.EscApp = {});
   const FUNCOES_PADRAO = ["CMD DE SOS", "ADJ / FISCAL", "CHEFE INCÊNDIO", "CHEFE SALVAMENTO", "COND ABT-49", "COND AT-15", "COND ABS", "COND UR", "AUX AT-15",
     "COMP ABT 1", "COMP ABT 2", "COMP ABT 3", "COMP ABS 1", "COMP ABS 2", "SOCOR UR 1", "SOCOR UR 2"];
-  const VERDE = "#c6f6c6", VERDE_TXT = "#123d12";
+  const VERDE = "#fbe4e1", VERDE_TXT = "#8a1c14"; // militares de fora: tom suave do tema (antes era verde)
   const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[º°ª]/g, "O").replace(/[^A-Z0-9]+/g, " ").trim();
   const ehCmd = (f) => /^CMD/.test(norm(f));
   const ehAdj = (f) => /^ADJ/.test(norm(f));
@@ -137,13 +137,15 @@
           !estaSemana ? h("a", { class: "btn ghost", href: "#/" }, "Esta semana") : null,
           cad && comDados ? h("span", { class: "chip " + (pub === comDados ? "ok" : "warn") }, pub === comDados ? "Publicada" : pub ? `Publicada em ${pub} de ${comDados} dias` : "Rascunho") : null),
         h("div", { class: "row" },
-          visiveis.length ? h("button", { onclick: () => pdf(visiveis, porDia) }, P.icone("baixar"), "Baixar PDF") : null,
+          visiveis.length ? h("button", { onclick: () => pdf(visiveis, porDia, rodapeDe(ds, porDia)) }, P.icone("baixar"), "Baixar PDF") : null,
+          cad && comDados ? h("button", { onclick: () => editarRodape(ds, porDia) }, P.icone("prancheta"), "Rodapé") : null,
           cad ? h("a", { class: "btn", href: "#/importar" }, "Importar planilha") : null,
           cad ? h("a", { class: "btn primary", href: `#/editar/${ini}/7` }, comDados ? "Editar semana" : "Lançar semana") : null)));
     const doc = h("section", { class: "panel esc-doc" }, cabecalhoDoc(ds));
     main.append(doc);
     if (!visiveis.length) doc.append(h("p", { class: "esc-vazio" }, cad ? "Nenhum dia lançado nesta semana." : "A escala desta semana ainda não foi publicada."));
     else doc.append(grade(visiveis, porDia), porDias(visiveis, porDia));
+    if (visiveis.length) doc.append(rodapeEl(rodapeDe(ds, porDia)));
     doc.append(h("div", { class: "esc-pe" },
       h("span", {}, h("i", { class: "q eu" }), "Seu serviço"), h("span", {}, h("i", { class: "q ext" }), "Militar de fora do 3º GBM"),
       h("span", {}, h("i", { class: "q hoje" }), "Hoje"),
@@ -181,8 +183,100 @@
     const ext = ehExt(c), meu = c.uid === P.me.id;
     return h("span", { class: "esc-n" + (ext ? " ext" : "") + (meu ? " eu" : ""), title: ext ? "Externo" + (unidadeExt(c.nome) ? " · " + unidadeExt(c.nome) : "") : null }, curto(c.nome));
   }
+  /* ---------- rodapé: afastamentos da semana, observações e assinaturas ----------
+     afastamentos ficam no primeiro dia lançado da semana (escala/{dia}.rodape.afast); observações e assinaturas
+     vêm de config/escala (obs, assinaturas) e, ao publicar, são guardadas na semana como estavam. */
+  const OBS_PADRAO = [
+    "Os componentes das guarnições deverão cumprir o horário de guarda do quartel durante as 24h de serviço conforme distribuição estabelecida.",
+    "Todos os horários (ronda, sentinela e guarda) deverão ser assinados no mapa de ronda.",
+    "O auxiliar do AT-15 não está isento de cumprir TODAS as obrigações dos componentes."];
+  const ASSIN_PADRAO = [{ cargo: "CHEFE DO SETOR DE PESSOAL" }];
+  function rodapeDe(ds, porDia) {
+    const rp = ds.map((d) => porDia[d]?.rodape).find(Boolean) || {};
+    return { afast: rp.afast || [], obs: rp.obs || CFG.obs || OBS_PADRAO, assin: rp.assin || CFG.assinaturas || ASSIN_PADRAO };
+  }
+  const periodoAf = (a) => a.inicio && a.fim ? `${P.dataBR(a.inicio)} a ${P.dataBR(a.fim)}` : a.inicio ? "a partir de " + P.dataBR(a.inicio) : "";
+  // nome da assinatura: posto + nome completo com o nome de guerra em maiúsculas e negrito
+  function partesAssin(a) {
+    if (!a?.nome && !a?.guerra) return null;
+    const g = norm(a.guerra).split(" ").filter(Boolean), ws = String(a.nome || a.guerra).split(/\s+/);
+    const marcadas = ws.map((w) => ({ t: g.includes(norm(w)) ? w.toUpperCase() : w, b: g.includes(norm(w)) }));
+    if (!marcadas.some((m) => m.b)) return [{ t: a.posto || "", b: true }, { t: String(a.guerra || "").toUpperCase(), b: true }];
+    return [{ t: a.posto || "", b: true }, ...marcadas];
+  }
+  const assinEl = (a) => h("div", { class: "ass" }, h("div", { class: "ass-l" }),
+    h("div", { class: "ass-n" }, (partesAssin(a) || [{ t: "\u00a0", b: false }]).flatMap((p, i) => [i ? " " : "", p.b ? h("b", {}, p.t) : p.t])),
+    h("div", { class: "ass-c" }, a.cargo || ""));
+  function rodapeEl(rp) {
+    return h("div", { class: "esc-rod" },
+      rp.afast.length ? h("div", { class: "rod-b" }, h("h4", {}, "Afastamentos"), h("table", { class: "rod-af" },
+        h("tbody", {}, rp.afast.map((a) => h("tr", {}, h("td", {}, h("b", {}, curto(a.nome))), h("td", {}, a.motivo || ""), h("td", {}, periodoAf(a))))))) : null,
+      rp.obs.length ? h("div", { class: "rod-b" }, rp.obs.map((o, i) => h("p", { class: "rod-o" }, h("b", {}, `OBS.${rp.obs.length > 1 ? i + 1 : ""}: `), o))) : null,
+      rp.assin.length ? h("div", { class: "rod-ass" }, rp.assin.map(assinEl)) : null);
+  }
+  // diálogo de quem cadastra: afastamentos da semana, observações e assinaturas
+  async function editarRodape(ds, porDia) {
+    const base = ds.find((d) => porDia[d]);
+    if (!base) return P.toast("Lance a semana antes de preencher o rodapé.", true);
+    const rp = rodapeDe(ds, porDia), real = US;
+    const cfgSol = await P.db.get("config", "solicitacoes").catch(() => null), tipos = cfgSol?.tiposAfastamento || P.TIPOS_AFAST;
+    const selMil = (v) => { const s = h("select", {}, h("option", { value: "" }, "—"), real.map((u) => h("option", { value: u.id }, nomeEsc(u)))); s.value = v || ""; return s; };
+    // afastamentos
+    const afBox = h("div", { class: "lines" });
+    const linhaAf = (a = {}) => {
+      const u = US.find((x) => x.id === a.uid) || US.find((x) => norm(nomeEsc(x)) === norm(a.nome));
+      const mil = selMil(u?.id), mot = h("select", {}, h("option", { value: "" }, "— motivo —"), tipos.map((t) => h("option", { value: t }, t)));
+      if (a.motivo && !tipos.includes(a.motivo)) mot.append(h("option", { value: a.motivo }, a.motivo));
+      mot.value = a.motivo || ""; const ini = h("input", { type: "date", value: a.inicio || "" }), fim = h("input", { type: "date", value: a.fim || "" });
+      const el = h("div", { class: "rod-ed" }, P.pesquisavel(mil, "Militar"), mot, ini, fim, h("button", { type: "button", class: "ghost danger", "aria-label": "Tirar", onclick: () => el.remove() }, "✕"));
+      el.dados = () => { const uu = US.find((x) => x.id === mil.value); return uu ? { nome: nomeEsc(uu), ...(uu.semLogin ? {} : { uid: uu.id }), motivo: mot.value, inicio: ini.value, fim: fim.value } : null; };
+      afBox.append(el);
+    };
+    rp.afast.forEach(linhaAf);
+    const sugerir = async () => {
+      const fim = ds[ds.length - 1], ini = ds[0], ja = new Set([...afBox.children].map((e) => e.dados()?.nome).filter(Boolean));
+      let n = 0;
+      const sols = await P.db.list("solicitacoes", [["tipo", "==", "afastamento"], ["status", "==", "deferida"]]).catch(() => []);
+      for (const s0 of sols) if (s0.inicio <= fim && s0.fim >= ini) { const u = US.find((x) => x.id === s0.uid); if (u && !ja.has(nomeEsc(u))) { linhaAf({ uid: u.id, motivo: s0.motivo, inicio: s0.inicio, fim: s0.fim }); ja.add(nomeEsc(u)); n++; } }
+      const pecs = await P.db.list("peculio").catch(() => []);
+      for (const p of pecs) if (["FÉRIAS", "LICENÇA", "AFASTADO"].includes(p.situacao)) {
+        const u = US.find((x) => x.pecId === p.id || x.id === "pec:" + p.id || (p.uid && x.id === p.uid));
+        if (u && !ja.has(nomeEsc(u))) { linhaAf({ uid: u.id, motivo: { "FÉRIAS": "Férias", "LICENÇA": "Licença", "AFASTADO": "Afastado" }[p.situacao] || p.situacao }); ja.add(nomeEsc(u)); n++; }
+      }
+      P.toast(n ? `${n} afastamento(s) trazido(s). Confira as datas.` : "Nada novo nas solicitações deferidas e no Pecúlio.");
+    };
+    // observações e assinaturas
+    const obs = h("textarea", { rows: 6 }); obs.value = rp.obs.join("\n");
+    const asBox = h("div", { class: "lines" });
+    const linhaAs = (a = {}) => {
+      const mil = selMil(a.uid), cargo = h("input", { value: a.cargo || "", placeholder: "Cargo (ex.: CHEFE DO SETOR DE PESSOAL)" });
+      const el = h("div", { class: "rod-ed as" }, P.pesquisavel(mil, "Militar que assina"), cargo, h("button", { type: "button", class: "ghost danger", "aria-label": "Tirar", onclick: () => el.remove() }, "✕"));
+      el.dados = () => { const u = US.find((x) => x.id === mil.value); const c = cargo.value.trim().toUpperCase();
+        return u ? { uid: u.semLogin ? "" : u.id, posto: u.posto, guerra: u.guerra, nome: u.nome || u.guerra, cargo: c } : c ? { cargo: c } : null; };
+      asBox.append(el);
+    };
+    rp.assin.forEach(linhaAs);
+    const padrao = h("input", { type: "checkbox", checked: true });
+    const corpo = h("div", { class: "lines rod-wide", style: "max-height:68vh;overflow:auto" },
+      h("h4", {}, "Afastamentos desta semana"), afBox,
+      h("div", { class: "row" }, h("button", { type: "button", onclick: () => linhaAf() }, "+ Afastamento"), h("button", { type: "button", class: "ghost", onclick: sugerir }, "Trazer das solicitações e do Pecúlio")),
+      h("h4", {}, "Observações (uma por linha)"), obs,
+      h("h4", {}, "Assinaturas"), asBox, h("div", { class: "row" }, h("button", { type: "button", onclick: () => linhaAs() }, "+ Assinatura")),
+      h("label", { class: "ck" }, padrao, "Usar estas observações e assinaturas como padrão nas próximas semanas"));
+    const r = await P.dialogo("Rodapé da escala · " + semanaTxt(ds), corpo, [["Cancelar", null], ["Salvar", "ok", "primary"]]);
+    if (r !== "ok") return;
+    const novo = { afast: [...afBox.children].map((e) => e.dados()).filter(Boolean),
+      obs: obs.value.split("\n").map((x) => x.trim().replace(/^OBS\.?\s*\d*\s*:\s*/i, "")).filter(Boolean),
+      assin: [...asBox.children].map((e) => e.dados()).filter(Boolean) };
+    try {
+      await P.db.set("escala", base, { rodape: novo }, true);
+      if (padrao.checked) { await P.db.set("config", "escala", { obs: novo.obs, assinaturas: novo.assin }, true); CFG.obs = novo.obs; CFG.assinaturas = novo.assin; }
+      P.toast("Rodapé salvo."); rota(P.$("#main"));
+    } catch (e) { P.toast("Erro ao salvar: " + e.message, true); }
+  }
+
   // PDF da semana (A4 deitado) com o mesmo cabeçalho
-  async function pdf(ds, porDia) {
+  async function pdf(ds, porDia, rp) {
     try {
       await P.load(P.ROOT + "assets/vendor/jspdf.umd.min.js"); await P.load(P.ROOT + "assets/vendor/jspdf.plugin.autotable.min.js");
       const img = (u) => fetch(P.ROOT + u).then((r) => r.blob()).then((b) => new Promise((res) => { const fr = new FileReader();
@@ -204,12 +298,40 @@
         headStyles: { fillColor: [200, 22, 29], textColor: 255, fontStyle: "bold" },
         columnStyles: { 0: { halign: "left", fontStyle: "bold", fillColor: [243, 244, 246], cellWidth: 104 } },
         didParseCell: (c) => { if (c.section === "body" && c.column.index > 0) { const it = celula(porDia, ds[c.column.index - 1], funcoes[c.row.index]);
-          if (ehExt(it)) c.cell.styles.fillColor = [198, 246, 198]; if (!it) c.cell.styles.textColor = [170, 170, 170]; } },
+          if (ehExt(it)) c.cell.styles.fillColor = [251, 228, 225]; if (!it) c.cell.styles.textColor = [170, 170, 170]; } },
       });
-      const y = doc.lastAutoTable.finalY + 14;
-      doc.setFontSize(8); doc.setTextColor(90);
-      doc.text("Verde: militar de fora do 3º GBM.", M, y);
-      doc.text("Gerado pelo Portal 3º GBM em " + P.dataBR(P.hoje()), W - M, y, { align: "right" });
+      const H = doc.internal.pageSize.getHeight();
+      let y = doc.lastAutoTable.finalY + 10;
+      const precisa = (alt) => { if (y + alt > H - 30) { doc.addPage(); y = 40; } };
+      doc.setFontSize(7.5); doc.setTextColor(110); doc.text("Em rosa: militar de fora do 3º GBM.", M, y); y += 12;
+      doc.setTextColor(20);
+      if (rp?.afast?.length) doc.autoTable({ startY: y, margin: { left: M, right: M }, theme: "grid",
+        head: [["AFASTAMENTOS", "MOTIVO", "PERÍODO"]], body: rp.afast.map((a) => [curto(a.nome), a.motivo || "", periodoAf(a)]),
+        styles: { fontSize: 8, cellPadding: 3, textColor: [20, 20, 20], lineColor: [180, 180, 180], lineWidth: 0.5 },
+        headStyles: { fillColor: [243, 244, 246], textColor: [20, 20, 20], fontStyle: "bold" } }), y = doc.lastAutoTable.finalY + 12;
+      for (const [i, o] of (rp?.obs || []).entries()) {
+        const rot = `OBS.${rp.obs.length > 1 ? i + 1 : ""}: `, ls = doc.splitTextToSize(o, W - 2 * M - 40);
+        precisa(ls.length * 10 + 2); doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.text(rot, M, y);
+        doc.setFont("helvetica", "normal"); ls.forEach((l, k) => doc.text(l, M + 40, y + k * 10)); y += ls.length * 10 + 3;
+      }
+      const as = rp?.assin || [];
+      if (as.length) {
+        precisa(70); y += 40;
+        const col = (W - 2 * M) / as.length;
+        as.forEach((a, i) => {
+          const cx = M + col * i + col / 2;
+          doc.setDrawColor(60); doc.setLineWidth(0.6); doc.line(cx - 110, y, cx + 110, y);
+          const ps = partesAssin(a) || [];
+          doc.setFontSize(9);
+          const larg = ps.reduce((t, p, k) => { doc.setFont("helvetica", p.b ? "bold" : "normal"); return t + doc.getTextWidth((k ? " " : "") + p.t); }, 0);
+          let x = cx - larg / 2;
+          ps.forEach((p, k) => { doc.setFont("helvetica", p.b ? "bold" : "normal"); const t = (k ? " " : "") + p.t; doc.text(t, x, y + 12); x += doc.getTextWidth(t); });
+          doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.text(a.cargo || "", cx, y + 25, { align: "center" });
+        });
+        y += 34;
+      }
+      doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(120);
+      doc.text("Gerado pelo Portal 3º GBM em " + P.dataBR(P.hoje()), W - M, H - 16, { align: "right" });
       P.baixar(new Uint8Array(doc.output("arraybuffer")), `escala_${ds[0]}_a_${ds[ds.length - 1]}.pdf`, "application/pdf");
     } catch (e) { console.error(e); P.toast("Não foi possível gerar o PDF: " + e.message, true); }
   }
@@ -266,7 +388,7 @@
     main.append(
       h("div", { class: "row spread" }, h("h2", {}, importado ? "Conferir importação" : "Lançar escala"), h("a", { class: "btn", href: "#/semana/" + inicioSemana(ds[0]) }, "Voltar")),
       h("p", { class: "small muted" }, `${semanaTxt(ds)}. Escolha o militar da lista ou digite o nome. `,
-        h("span", { style: `background:${VERDE};color:${VERDE_TXT};padding:0 6px;border-radius:4px` }, "Verde"), " = de fora do 3º GBM; ",
+        h("span", { style: `background:${VERDE};color:${VERDE_TXT};padding:0 6px;border-radius:4px` }, "Rosa"), " = de fora do 3º GBM; ",
         h("span", { style: "background:var(--warn-bg);padding:0 6px;border-radius:4px" }, "amarelo"), " = nome não reconhecido (ao salvar, você diz quem é). ",
         h("a", { href: "../peculio/#/externos" }, "Militares externos (Pecúlio)"), ". No CMD DE SOS, a lista é a de Oficiais de Dia das ",
         P.podeCadastrar() ? h("a", { href: "../alteracoes/#/oficiais" }, "Alterações") : "Alterações", "."),
@@ -332,7 +454,7 @@
       if (!itens.length && !ant) continue;
       const membros = [...new Set(itens.map((i) => i.uid).filter(Boolean))];
       const publicada = !!ant?.publicada;
-      await P.db.set("escala", d, { data: d, itens, membros, publicada, membrosPub: publicada ? membros : [], atualizadoEm: P.agora(), atualizadoPor: P.me.id, atualizadoPorNome: P.nomeMil(P.me) });
+      await P.db.set("escala", d, { data: d, itens, membros, publicada, membrosPub: publicada ? membros : [], atualizadoEm: P.agora(), atualizadoPor: P.me.id, atualizadoPorNome: P.nomeMil(P.me) }, true);
       if (publicada && P.isB1()) await sincronizarLivro(d, itens);
       n++;
     }
@@ -353,6 +475,9 @@
         await P.db.update("escala", d, { publicada: true, membrosPub: doc.membros || [], publicadaEm: P.agora(), publicadaPorNome: P.nomeMil(P.me) });
         problemas.push(...(await sincronizarLivro(d, doc.itens || [])));
       }
+      // observações e assinaturas valem como estavam na publicação (o padrão pode mudar depois)
+      const base = ds.find((d) => porDia[d]), rp = rodapeDe(ds, porDia);
+      await P.db.set("escala", base, { rodape: { afast: rp.afast, obs: rp.obs, assin: rp.assin } }, true);
       if (aviso.checked) {
         const dest = US.map((u) => u.id);
         await P.db.add("notificacoes", { tipo: "comunicado", titulo: `Escala de serviço publicada: ${ddmm(ds[0])} a ${ddmm(ds[ds.length - 1])}`,
