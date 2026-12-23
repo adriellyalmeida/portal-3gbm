@@ -383,7 +383,7 @@
       P.h("nav", { id: "nav", "aria-label": "Menu" }, (MODULOS[P.amb] || []).filter((m) => !m.pode || m.pode()).map((m) => P.h("a", { class: "side-i", href: ROOT + m.href, "data-mod": m.id,
         "aria-current": m.id === modulo || (P.amb === "admin" && m.href.endsWith("#/" + modulo)) ? "page" : null, onclick: fechar },
         P.icone(m.ico || "doc"), P.h("span", {}, m.nome), m.id === "notificacoes" ? P.h("i", { class: "badge", hidden: true }) : null))),
-      P.h("div", { class: "side-pe" }, P.h("img", { src: ROOT + "img/3gbm.png?v=2", alt: "" }), P.h("span", {}, "Vidas preservadas, sempre."))) : null;
+      P.h("div", { class: "side-pe" }, P.h("img", { src: ROOT + "img/3gbm.png?v=2", alt: "" }), P.h("span", {}, "Os guardiões de Ananindeua"))) : null;
     document.body.append(P.h("div", { class: "app" + (comMenu ? "" : " sem-menu") }, side,
       comMenu ? P.h("div", { class: "veu", onclick: fechar }) : null,
       P.h("div", { class: "col" },
