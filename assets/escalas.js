@@ -363,15 +363,19 @@
         fr.onload = () => { const im = new Image(); im.onload = () => res({ d: fr.result, w: im.width, h: im.height }); im.src = fr.result; }; fr.readAsDataURL(b); })).catch(() => null);
       const [l1, l2] = await Promise.all([img("img/cbmpa.png"), img("img/3gbm.png?v=2")]);
       const doc = new window.jspdf.jsPDF({ orientation: "landscape", unit: "pt", format: "a4" }), W = doc.internal.pageSize.getWidth(), M = 36;
-      if (l1) doc.addImage(l1.d, "PNG", M, 24, 48 * l1.w / l1.h, 48);
-      if (l2) doc.addImage(l2.d, "PNG", W - M - 56 * l2.w / l2.h, 20, 56 * l2.w / l2.h, 56);
-      doc.setFont("helvetica", "bold"); doc.setFontSize(10);
-      CAB.forEach((t, i) => doc.text(t, W / 2, 34 + i * 12, { align: "center" }));
-      doc.setFontSize(13); doc.text(TITULO, W / 2, 80, { align: "center" });
-      doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.text("Período: " + semanaTxt(ds), W / 2, 94, { align: "center" });
+      const cabecalho = (tit) => {
+        if (l1) doc.addImage(l1.d, "PNG", M, 24, 48 * l1.w / l1.h, 48);
+        if (l2) doc.addImage(l2.d, "PNG", W - M - 56 * l2.w / l2.h, 20, 56 * l2.w / l2.h, 56);
+        doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(20);
+        CAB.forEach((t, i) => doc.text(t, W / 2, 34 + i * 12, { align: "center" }));
+        doc.setFontSize(13); doc.text(tit, W / 2, 80, { align: "center" });
+        doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.text((tit === TITULO ? "Período: " : "Escala de serviço ordinário · período: ") + semanaTxt(ds), W / 2, 94, { align: "center" });
+        return 106;
+      };
+      cabecalho(TITULO);
       const funcoes = funcoesDe(ds, porDia);
       doc.autoTable({
-        startY: 106, margin: { left: M, right: M }, theme: "grid",
+        startY: 106, margin: { left: M, right: M, bottom: 34 }, theme: "grid",
         head: [["FUNÇÃO", ...ds.map((d) => `${dsem(d)}\n${ddmm(d)}`)]],
         body: funcoes.map((f) => [f, ...ds.map((d) => { const c = celula(porDia, d, f); return c ? curto(c.nome) : "—"; })]),
         styles: { fontSize: 8, cellPadding: 3, halign: "center", valign: "middle", lineColor: [180, 180, 180], lineWidth: 0.5, textColor: [20, 20, 20] },
@@ -382,13 +386,9 @@
       });
       const H = doc.internal.pageSize.getHeight();
       let y = doc.lastAutoTable.finalY + 10;
-      const precisa = (alt) => { if (y + alt > H - 30) { doc.addPage(); y = 40; } };
+      const precisa = (alt) => { if (y + alt > H - 36) { doc.addPage(); y = 40; } };
       doc.setFontSize(7.5); doc.setTextColor(110); doc.text("Em rosa: Militar do Ensino.", M, y); y += 12;
       doc.setTextColor(20);
-      if (rp?.afast?.length) doc.autoTable({ startY: y, margin: { left: M, right: M }, theme: "grid",
-        head: [["AFASTAMENTOS", "MOTIVO", "PERÍODO"]], body: rp.afast.map((a) => [curto(a.nome), a.motivo || "", periodoAf(a)]),
-        styles: { fontSize: 8, cellPadding: 3, textColor: [20, 20, 20], lineColor: [180, 180, 180], lineWidth: 0.5 },
-        headStyles: { fillColor: [243, 244, 246], textColor: [20, 20, 20], fontStyle: "bold" } }), y = doc.lastAutoTable.finalY + 12;
       for (const [i, o] of (rp?.obs || []).entries()) {
         const rot = `OBS.${rp.obs.length > 1 ? i + 1 : ""}: `, ls = doc.splitTextToSize(o, W - 2 * M - 40);
         precisa(ls.length * 10 + 2); doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.text(rot, M, y);
@@ -410,8 +410,23 @@
         });
         y += 34;
       }
-      doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(120);
-      doc.text("Gerado pelo Portal 3º GBM em " + P.dataBR(P.hoje()), W - M, H - 16, { align: "right" });
+      // afastamentos em página própria, com o cabeçalho da escala
+      if (rp?.afast?.length) {
+        doc.addPage(); y = cabecalho("AFASTAMENTOS");
+        doc.autoTable({ startY: y, margin: { left: M, right: M, bottom: 34 }, theme: "grid",
+          head: [["MILITAR", "MOTIVO", "PERÍODO"]], body: rp.afast.map((a) => [curto(a.nome), a.motivo || "", periodoAf(a)]),
+          styles: { fontSize: 9, cellPadding: 4, textColor: [20, 20, 20], lineColor: [180, 180, 180], lineWidth: 0.5 },
+          headStyles: { fillColor: [200, 22, 29], textColor: 255, fontStyle: "bold" } });
+      }
+      // numeração e identificação em todas as páginas
+      const n = doc.getNumberOfPages(), ger = "Gerado pelo Portal 3º GBM em " + P.dataBR(P.hoje());
+      for (let i = 1; i <= n; i++) {
+        doc.setPage(i); doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(110);
+        doc.setDrawColor(200); doc.setLineWidth(0.4); doc.line(M, H - 26, W - M, H - 26);
+        doc.text(`${TITULO} · ${semanaTxt(ds)}`, M, H - 15);
+        doc.text(ger, W / 2, H - 15, { align: "center" });
+        doc.setFont("helvetica", "bold"); doc.text(`Página ${i} de ${n}`, W - M, H - 15, { align: "right" });
+      }
       P.baixar(new Uint8Array(doc.output("arraybuffer")), `escala_${ds[0]}_a_${ds[ds.length - 1]}.pdf`, "application/pdf");
     } catch (e) { console.error(e); P.toast("Não foi possível gerar o PDF: " + e.message, true); }
   }
