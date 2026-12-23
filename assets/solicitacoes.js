@@ -220,19 +220,41 @@
     if (gestao() && x.status === "analise") acoes.append(
       h("button", { class: "primary", onclick: () => analisar(x, true) }, x.tipo === "dados" ? "Deferir e atualizar o Pecúlio" : x.tipo === "troca" ? "Homologar e atualizar a escala" : "Deferir"),
       h("button", { class: "ghost danger", onclick: () => analisar(x, false) }, "Indeferir"));
+    if (gestao() && x.tipo === "troca" && ["colega", "analise"].includes(x.status)) {
+      const folga = await folgaTroca(x).catch(() => []);
+      if (folga.length) sec.append(h("div", { class: "note warn" }, h("b", {}, "Atenção B1: a troca não respeita o dia de folga."), folga.map((t) => h("div", { class: "small" }, t))));
+    }
     if (acoes.children.length) sec.append(acoes);
     if ((x.historico || []).length) main.append(h("section", { class: "panel" }, h("h3", {}, "Histórico"),
       h("div", { class: "lines" }, x.historico.map((e) => h("div", { class: "small" }, h("b", {}, dtHora(e.em)), ` · ${e.por} · ${e.acao}`)))));
   }
 
+  /* ---------- folga mínima na troca: quem tira um dia não entra no dia seguinte ----------
+     simula a troca na escala e confere o dia anterior e o seguinte de cada serviço trocado */
+  async function folgaTroca(x) {
+    if (x.tipo !== "troca") return [];
+    const dias = [...new Set([x.data, x.dataColega].filter(Boolean).flatMap((d) => [P.isoAdd(d, -1), d, P.isoAdd(d, 1)]))];
+    const esc = Object.fromEntries(await Promise.all(dias.map(async (d) => [d, (await P.db.get("escala", d).catch(() => null))?.itens || []])));
+    const quem = (uid, d) => (esc[d] || []).some((i) => i.uid === uid);
+    const troca = (d, f, de, para) => { esc[d] = (esc[d] || []).map((i) => (i.f === f && i.uid === de ? { ...i, uid: para } : i)); };
+    troca(x.data, x.funcao, x.uid, x.colegaUid);
+    if (x.dataColega) troca(x.dataColega, x.funcaoColega, x.colegaUid, x.uid);
+    const out = [], ddmm = (d) => d.slice(8) + "/" + d.slice(5, 7);
+    const conf = (uid, nome, d) => { for (const v of [P.isoAdd(d, -1), P.isoAdd(d, 1)]) if (quem(uid, v)) out.push(`${nome} tiraria ${ddmm(d)} e também está escalado em ${ddmm(v)}: sem o dia de folga.`); };
+    conf(x.colegaUid, x.colegaNome + " (substituto)", x.data);
+    if (x.dataColega) conf(x.uid, x.nome, x.dataColega);
+    return out;
+  }
+
   /* ---------- gestão: deferir / indeferir ---------- */
   async function analisar(x, defere) {
     const txt = h("textarea", { rows: 4, placeholder: defere ? "Observação para o militar (opcional)" : "Motivo do indeferimento" });
-    const avisos = [];
+    const avisos = [], folga = defere ? await folgaTroca(x).catch(() => []) : [];
     if (defere && x.tipo === "troca") avisos.push(`Os nomes serão trocados na escala, com a troca sinalizada. ${modTroca(x) === "autorizacao" ? "Autorização (sem permuta): o serviço continua contando para " + x.nome + "." : "Permuta: cada serviço conta para quem o tirar."} Se o serviço for CMD DE SOS ou ADJ/FISCAL, confira também o Designar serviço do Livro de Partes.`);
     if (defere && x.tipo === "dados") avisos.push("Os dados pedidos serão gravados no Pecúlio do militar.");
     const r = await P.dialogo(defere ? (x.tipo === "troca" ? "Homologar troca" : "Deferir solicitação") : "Indeferir solicitação",
-      h("div", { class: "lines", style: "min-width:min(520px,85vw)" }, avisos.map((a) => h("p", { class: "small muted" }, a)), txt), [["Cancelar", null], [defere ? "Confirmar" : "Indeferir", "ok", defere ? "primary" : "danger"]]);
+      h("div", { class: "lines", style: "min-width:min(520px,85vw)" }, folga.length ? h("div", { class: "note warn" }, h("b", {}, "Atenção: a troca não respeita o dia de folga."), folga.map((t) => h("div", { class: "small" }, t))) : null,
+        avisos.map((a) => h("p", { class: "small muted" }, a)), txt), [["Cancelar", null], [defere ? "Confirmar" : "Indeferir", "ok", defere ? "primary" : "danger"]]);
     if (r !== "ok") return;
     if (!defere && !txt.value.trim()) return P.toast("Informe o motivo do indeferimento.", true);
     try {

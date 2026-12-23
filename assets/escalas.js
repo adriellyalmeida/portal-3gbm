@@ -123,9 +123,12 @@
     const ds = diasDe(ini, 7);
     const cad = P.podeCadastrar();
     // quem não cadastra só lê dia publicado (o get falha se não estiver)
-    const [docs, afs] = await Promise.all([Promise.all(ds.map((d) => P.db.get("escala", d).catch(() => null))), afastamentosDe(ds)]);
+    const viz = cad ? [P.isoAdd(ds[0], -1), P.isoAdd(ds[6], 1)] : [];
+    const [docs, afs, dviz] = await Promise.all([Promise.all(ds.map((d) => P.db.get("escala", d).catch(() => null))), afastamentosDe(ds),
+      Promise.all(viz.map((d) => P.db.get("escala", d).catch(() => null)))]);
     const porDia = Object.fromEntries(ds.map((d, i) => [d, docs[i]]));
     AFS = afs;
+    ESC = { ...porDia, ...Object.fromEntries(viz.map((d, i) => [d, dviz[i]])) };
     const visiveis = ds.filter((d) => porDia[d] && (cad || porDia[d].publicada));
     const pub = ds.filter((d) => porDia[d]?.publicada).length, comDados = ds.filter((d) => porDia[d]).length;
     const ultimaPub = docs.map((d) => d?.publicadaEm).filter(Boolean).sort().pop();
@@ -145,11 +148,15 @@
           cad ? h("a", { class: "btn", href: "#/importar" }, "Importar planilha") : null,
           cad ? h("a", { class: "btn primary", href: `#/editar/${ini}/7` }, comDados ? "Editar semana" : "Lançar semana") : null)));
     const doc = h("section", { class: "panel esc-doc" }, cabecalhoDoc(ds));
+    if (cad) { const sf = semFolgaLista(visiveis, ESC);
+      if (sf.length) main.append(h("details", { class: "note warn", open: sf.length <= 5 }, h("summary", { style: "cursor:pointer" }, h("b", {}, `⚠ ${sf.length} caso(s) sem o dia de folga (militar escalado em dias seguidos)`)),
+        h("ul", { style: "margin:6px 0 0" }, sf.map((t) => h("li", {}, t))))); }
     main.append(doc);
     if (!visiveis.length) doc.append(h("p", { class: "esc-vazio" }, cad ? "Nenhum dia lançado nesta semana." : "A escala desta semana ainda não foi publicada."));
     else doc.append(grade(visiveis, porDia), porDias(visiveis, porDia));
-    const trs = trocasDe(visiveis, porDia);
-    if (trs.length) doc.append(h("div", { class: "rod-b esc-trs" }, h("h4", {}, "Trocas de serviço homologadas"), h("table", { class: "rod-af" }, h("tbody", {},
+    // lista das trocas: controle da B1 (só na gestão, fora do rodapé e do PDF)
+    const trs = P.isB1() ? trocasDe(visiveis, porDia) : [];
+    if (trs.length) main.append(h("section", { class: "panel rod-b esc-trs" }, h("h4", {}, "Trocas de serviço homologadas (controle da B1)"), h("table", { class: "rod-af" }, h("tbody", {},
       trs.map((t) => h("tr", {}, h("td", {}, `${ddmm(t.d)} · ${t.f}`), h("td", {}, h("b", {}, curto(t.nome)), " no lugar de ", h("b", {}, curto(t.orig.nome))),
         h("td", {}, MODS[t.mod] || "Troca", t.mod === "autorizacao" ? h("div", { class: "small muted" }, "conta para " + curto(t.orig.nome)) : null)))))));
     if (visiveis.length) doc.append(rodapeEl(rodapeDe(ds, porDia)));
@@ -186,14 +193,31 @@
     mostra();
     return h("div", { class: "esc-dias" }, bts, lista);
   }
+  /* folga mínima: quem tira um dia não entra no dia seguinte (vale para a escala e para as trocas) */
+  let ESC = {}; // dia → doc da escala (semana aberta + vizinhos), para conferir a folga
+  const chaveMil = (c) => c.uid || (c.pec ? "pec:" + c.pec : "") || "n:" + norm(curto(c.nome));
+  const semFolga = (c, d, esc) => [P.isoAdd(d, -1), P.isoAdd(d, 1)].filter((x) => (esc[x]?.itens || []).some((i) => chaveMil(i) === chaveMil(c)));
+  const semFolgaLista = (ds, esc) => {
+    const out = [];
+    for (const d of ds) { const prox = P.isoAdd(d, 1); for (const c of esc[d]?.itens || []) {
+      const o = (esc[prox]?.itens || []).find((i) => chaveMil(i) === chaveMil(c));
+      if (o && !out.some((t) => t.startsWith(curto(c.nome) + ": " + ddmm(d)))) out.push(`${curto(c.nome)}: ${ddmm(d)} (${c.f}) e ${ddmm(prox)} (${o.f})`);
+    } }
+    if (ds.length && !ds.includes(P.isoAdd(ds[0], -1))) { const ant = P.isoAdd(ds[0], -1); for (const c of esc[ant]?.itens || []) {
+      const o = (esc[ds[0]]?.itens || []).find((i) => chaveMil(i) === chaveMil(c));
+      if (o) out.unshift(`${curto(c.nome)}: ${ddmm(ant)} (${c.f}) e ${ddmm(ds[0])} (${o.f})`); } }
+    return out;
+  };
+  E.semFolgaLista = semFolgaLista;
   // escalado no dia em que está afastado (aviso só para quem cadastra)
   const afastadoEm = (c, d) => P.podeCadastrar() && c && d ? AFS.find((a) => ((c.uid && a.uid === c.uid) || (c.pec && a.pec === c.pec) || norm(curto(a.nome)) === norm(curto(c.nome)))
     && a.inicio <= d && (!a.fim || a.fim >= d)) : null;
   function nomeCel(c, d) {
     if (!c) return h("span", { class: "esc-x" }, "—");
-    const ext = ehExt(c), meu = c.uid === P.me.id, af = afastadoEm(c, d), tr = trocaTxt(c);
-    const n = h("span", { class: "esc-n" + (ext ? " ext" : "") + (meu ? " eu" : "") + (af ? " afast" : "") + (tr ? " tr" : ""),
-      title: af ? `Atenção: afastado (${af.motivo}, ${periodoAf(af)})` : tr || (ext ? "Externo" + (unidadeExt(c.nome) ? " · " + unidadeExt(c.nome) : "") : null) }, af ? "⚠ " : "", curto(c.nome), tr ? h("sup", { class: "esc-tr" }, "T") : null);
+    const ext = ehExt(c), meu = c.uid === P.me.id, af = afastadoEm(c, d), tr = trocaTxt(c), sf = P.podeCadastrar() && d ? semFolga(c, d, ESC) : [];
+    const alerta = [af ? `Atenção: afastado (${af.motivo}, ${periodoAf(af)})` : "", sf.length ? "Sem folga: também escalado em " + sf.map(ddmm).join(" e ") : ""].filter(Boolean).join(" · ");
+    const n = h("span", { class: "esc-n" + (ext ? " ext" : "") + (meu ? " eu" : "") + (alerta ? " afast" : "") + (tr ? " tr" : ""),
+      title: alerta || tr || (ext ? "Externo" + (unidadeExt(c.nome) ? " · " + unidadeExt(c.nome) : "") : null) }, alerta ? "⚠ " : "", curto(c.nome), tr ? h("sup", { class: "esc-tr" }, "T") : null);
     return tr ? h("span", { class: "esc-cel" }, n, h("small", { class: "esc-orig" }, "no lugar de " + curto(c.orig.nome))) : n;
   }
   /* trocas homologadas (Solicitações): item com troca, mod (permuta | autorizacao) e orig {nome, uid}.
@@ -400,13 +424,6 @@
       let y = doc.lastAutoTable.finalY + 10;
       const precisa = (alt) => { if (y + alt > H - 36) { doc.addPage(); y = 40; } };
       doc.setFontSize(7.5); doc.setTextColor(110); doc.text("Em rosa: Militar do Ensino.   (T): troca de serviço homologada.", M, y); y += 12;
-      const trs = trocasDe(ds, porDia);
-      if (trs.length) {
-        doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(20); doc.text("TROCAS DE SERVIÇO:", M, y);
-        doc.setFont("helvetica", "normal");
-        const ls = doc.splitTextToSize(trs.map((t) => `${ddmm(t.d)} ${t.f}: ${curto(t.nome)} no lugar de ${curto(t.orig.nome)} (${t.mod === "autorizacao" ? "autorização, sem permuta" : "permuta"})`).join(";  ") + ".", W - 2 * M - 100);
-        ls.forEach((l, k) => doc.text(l, M + 100, y + k * 10)); y += ls.length * 10 + 4;
-      }
       doc.setTextColor(20);
       for (const [i, o] of (rp?.obs || []).entries()) {
         const rot = `OBS.${rp.obs.length > 1 ? i + 1 : ""}: `, ls = doc.splitTextToSize(o, W - 2 * M - 40);
@@ -494,6 +511,7 @@
       salvar.disabled = true;
       try {
         if (!(await resolverPendentes(M, verdes))) { salvar.disabled = false; return; }
+        if (!(await conferirFolga(ds, M))) { salvar.disabled = false; return; }
         const n = await gravar(ds, funcoes, M, docs);
         P.toast(`${n} dia(s) salvos.`);
         location.hash = "#/semana/" + inicioSemana(ds[0]);
@@ -514,6 +532,18 @@
   }
 
   // nomes não reconhecidos: quem é do efetivo ou é de fora (fica lembrado em config/escala.apelidos)
+  // antes de salvar: avisa quem ficou em dias seguidos (inclui o dia antes e o dia depois da semana)
+  async function conferirFolga(ds, M) {
+    const viz = [P.isoAdd(ds[0], -1), P.isoAdd(ds[ds.length - 1], 1)];
+    const esc = Object.fromEntries(await Promise.all(viz.map(async (d) => [d, await P.db.get("escala", d).catch(() => null)])));
+    for (const d of ds) esc[d] = { itens: Object.entries(M).map(([f, o]) => o[d] && !o[d].pend ? { f, nome: o[d].nome, ...(o[d].uid ? { uid: o[d].uid } : {}) } : null).filter(Boolean) };
+    const sf = semFolgaLista(ds, esc);
+    if (!sf.length) return true;
+    const r = await P.dialogo("Militar sem o dia de folga", h("div", { class: "lines", style: "min-width:min(520px,85vw)" },
+      h("p", {}, "Estes militares ficaram escalados em dias seguidos (quem tira um dia não pode entrar no dia seguinte):"),
+      h("ul", {}, sf.map((t) => h("li", {}, t)))), [["Voltar e corrigir", null], ["Salvar assim mesmo", "ok", "primary"]]);
+    return r === "ok";
+  }
   async function resolverPendentes(M, verdes) {
     const nomes = [...new Set(Object.values(M).flatMap((o) => Object.values(o)).filter((v) => v?.pend).map((v) => v.nome))];
     const doCmd = new Set(Object.entries(M).filter(([f]) => ehCmd(f)).flatMap(([, o]) => Object.values(o)).filter((v) => v?.pend).map((v) => v.nome));
