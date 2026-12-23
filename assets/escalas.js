@@ -150,7 +150,7 @@
     else doc.append(grade(visiveis, porDia), porDias(visiveis, porDia));
     if (visiveis.length) doc.append(rodapeEl(rodapeDe(ds, porDia)));
     doc.append(h("div", { class: "esc-pe" },
-      h("span", {}, h("i", { class: "q eu" }), "Seu serviço"), h("span", {}, h("i", { class: "q ext" }), "Militar de fora do 3º GBM"),
+      h("span", {}, h("i", { class: "q eu" }), "Seu serviço"), h("span", {}, h("i", { class: "q ext" }), "Militar do Ensino"),
       h("span", {}, h("i", { class: "q hoje" }), "Hoje"),
       ultimaPub ? h("span", { class: "esc-pub" }, "Publicada em " + P.dataBR(ultimaPub.slice(0, 10))) : null));
     if (cad && comDados && P.isB1()) main.append(h("div", { class: "sticky-actions row" },
@@ -383,7 +383,7 @@
       const H = doc.internal.pageSize.getHeight();
       let y = doc.lastAutoTable.finalY + 10;
       const precisa = (alt) => { if (y + alt > H - 30) { doc.addPage(); y = 40; } };
-      doc.setFontSize(7.5); doc.setTextColor(110); doc.text("Em rosa: militar de fora do 3º GBM.", M, y); y += 12;
+      doc.setFontSize(7.5); doc.setTextColor(110); doc.text("Em rosa: Militar do Ensino.", M, y); y += 12;
       doc.setTextColor(20);
       if (rp?.afast?.length) doc.autoTable({ startY: y, margin: { left: M, right: M }, theme: "grid",
         head: [["AFASTAMENTOS", "MOTIVO", "PERÍODO"]], body: rp.afast.map((a) => [curto(a.nome), a.motivo || "", periodoAf(a)]),
@@ -468,7 +468,7 @@
     main.append(
       h("div", { class: "row spread" }, h("h2", {}, importado ? "Conferir importação" : "Lançar escala"), h("a", { class: "btn", href: "#/semana/" + inicioSemana(ds[0]) }, "Voltar")),
       h("p", { class: "small muted" }, `${semanaTxt(ds)}. Escolha o militar da lista ou digite o nome. `,
-        h("span", { style: `background:${VERDE};color:${VERDE_TXT};padding:0 6px;border-radius:4px` }, "Rosa"), " = de fora do 3º GBM; ",
+        h("span", { style: `background:${VERDE};color:${VERDE_TXT};padding:0 6px;border-radius:4px` }, "Rosa"), " = Militar do Ensino; ",
         h("span", { style: "background:var(--warn-bg);padding:0 6px;border-radius:4px" }, "amarelo"), " = nome não reconhecido (ao salvar, você diz quem é). ",
         h("a", { href: "../peculio/#/externos" }, "Militares externos (Pecúlio)"), ". No CMD DE SOS, a lista é a de Oficiais de Dia das ",
         P.podeCadastrar() ? h("a", { href: "../alteracoes/#/oficiais" }, "Alterações") : "Alterações", "."),
