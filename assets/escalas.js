@@ -412,18 +412,29 @@
         return 106;
       };
       cabecalho(TITULO);
-      const funcoes = funcoesDe(ds, porDia);
-      doc.autoTable({
+      const funcoes = funcoesDe(ds, porDia), H = doc.internal.pageSize.getHeight();
+      // escala, legenda, observações e assinatura cabem na 1ª página: a grade encolhe (fonte e espaçamento) até caber
+      const as = rp?.assin || [];
+      doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
+      const altObs = (rp?.obs || []).reduce((t, o) => t + doc.splitTextToSize(o, W - 2 * M - 40).length * 10 + 3, 0);
+      const altRod = 10 + 12 + altObs + (as.length ? 30 + 34 : 0);
+      const grade = (d, fs, pad) => d.autoTable({
         startY: 106, margin: { left: M, right: M, bottom: 34 }, theme: "grid",
         head: [["FUNÇÃO", ...ds.map((d) => `${dsem(d)}\n${ddmm(d)}`)]],
         body: funcoes.map((f) => [f, ...ds.map((d) => { const c = celula(porDia, d, f); return c ? curto(c.nome) + (ehTroca(c) ? " (T)" : "") : "—"; })]),
-        styles: { fontSize: 8, cellPadding: 3, halign: "center", valign: "middle", lineColor: [180, 180, 180], lineWidth: 0.5, textColor: [20, 20, 20] },
+        styles: { fontSize: fs, cellPadding: pad, halign: "center", valign: "middle", lineColor: [180, 180, 180], lineWidth: 0.5, textColor: [20, 20, 20] },
         headStyles: { fillColor: [200, 22, 29], textColor: 255, fontStyle: "bold" },
         columnStyles: { 0: { halign: "left", fontStyle: "bold", fillColor: [243, 244, 246], cellWidth: 104 } },
         didParseCell: (c) => { if (c.section === "body" && c.column.index > 0) { const it = celula(porDia, ds[c.column.index - 1], funcoes[c.row.index]);
           if (ehExt(it)) c.cell.styles.fillColor = [251, 228, 225]; if (!it) c.cell.styles.textColor = [170, 170, 170]; } },
       });
-      const H = doc.internal.pageSize.getHeight();
+      const TAM = [[8, 3], [7.5, 2.5], [7, 2], [6.5, 1.6], [6, 1.2], [5.5, 1]];
+      let esc = TAM[TAM.length - 1];
+      for (const t of TAM) { // ensaio num documento à parte
+        const prova = new window.jspdf.jsPDF({ orientation: "landscape", unit: "pt", format: "a4" }); grade(prova, ...t);
+        if (prova.getNumberOfPages() === 1 && prova.lastAutoTable.finalY + altRod <= H - 36) { esc = t; break; }
+      }
+      grade(doc, ...esc);
       let y = doc.lastAutoTable.finalY + 10;
       const precisa = (alt) => { if (y + alt > H - 36) { doc.addPage(); y = 40; } };
       doc.setFontSize(7.5); doc.setTextColor(110); doc.text("Em rosa: Militar do Ensino.   (T): troca de serviço homologada.", M, y); y += 12;
@@ -433,9 +444,8 @@
         precisa(ls.length * 10 + 2); doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.text(rot, M, y);
         doc.setFont("helvetica", "normal"); ls.forEach((l, k) => doc.text(l, M + 40, y + k * 10)); y += ls.length * 10 + 3;
       }
-      const as = rp?.assin || [];
       if (as.length) {
-        precisa(70); y += 40;
+        precisa(64); y += 30;
         const col = (W - 2 * M) / as.length;
         as.forEach((a, i) => {
           const cx = M + col * i + col / 2;
