@@ -102,6 +102,21 @@
   }
 
   /* ---------- leitura (todos) ---------- */
+  const CAB = ["CORPO DE BOMBEIROS MILITAR DO PARÁ E", "COORDENADORIA ESTADUAL DE DEFESA CIVIL", "3º GRUPAMENTO BOMBEIRO MILITAR"];
+  const TITULO = "ESCALA DE SERVIÇO ORDINÁRIO";
+  const DSEM = ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"];
+  const dsem = (iso) => DSEM[new Date(iso + "T12:00:00").getDay()];
+  const diaSem = (iso) => P.diaSemana(iso).replace(/^./, (c) => c.toUpperCase());
+  // funções da grade: as configuradas + as que aparecerem nos dias
+  const funcoesDe = (ds, porDia) => { const fs = [...CFG.funcoes];
+    for (const d of ds) for (const it of porDia[d]?.itens || []) if (!fs.some((f) => norm(f) === norm(it.f))) fs.push(it.f);
+    return fs; };
+  const celula = (porDia, d, f) => (porDia[d]?.itens || []).find((i) => norm(i.f) === norm(f));
+  const cabecalhoDoc = (ds) => h("div", { class: "doc-cab" },
+    h("img", { class: "doc-l", src: P.ROOT + "img/cbmpa.png", alt: "Brasões do CBMPA e da Defesa Civil" }),
+    h("div", { class: "doc-c" }, CAB.map((t) => h("div", {}, t)), h("b", {}, TITULO), h("span", {}, "Período: " + semanaTxt(ds))),
+    h("img", { class: "doc-r", src: P.ROOT + "img/3gbm.png?v=2", alt: "Brasão do 3º GBM" }));
+
   async function ver(main, ini) {
     ini = inicioSemana(ini);
     const ds = diasDe(ini, 7);
@@ -111,46 +126,106 @@
     const porDia = Object.fromEntries(ds.map((d, i) => [d, docs[i]]));
     const visiveis = ds.filter((d) => porDia[d] && (cad || porDia[d].publicada));
     const pub = ds.filter((d) => porDia[d]?.publicada).length, comDados = ds.filter((d) => porDia[d]).length;
+    const ultimaPub = docs.map((d) => d?.publicadaEm).filter(Boolean).sort().pop();
+    const estaSemana = ini === inicioSemana(P.hoje());
     main.append(
-      h("div", { class: "row spread" }, h("h2", {}, "Escala de serviço ordinário"),
-        cad ? h("div", { class: "row" },
-          h("a", { class: "btn", href: "#/importar" }, "Importar planilha"),
-          h("a", { class: "btn primary", href: `#/editar/${ini}/7` }, comDados ? "Editar semana" : "Lançar semana")) : null),
-      h("div", { class: "row" },
-        h("a", { class: "btn", href: "#/semana/" + P.isoAdd(ini, -7) }, "‹"),
-        h("b", {}, semanaTxt(ds)),
-        h("a", { class: "btn", href: "#/semana/" + P.isoAdd(ini, 7) }, "›"),
-        ini !== inicioSemana(P.hoje()) ? h("a", { class: "btn ghost", href: "#/" }, "Esta semana") : null,
-        cad && comDados ? h("span", { class: "chip " + (pub === comDados ? "ok" : "warn") }, pub === comDados ? "Publicada" : pub ? `Publicada em ${pub} de ${comDados} dias` : "Rascunho (não publicada)") : null));
-    if (!visiveis.length) main.append(h("section", { class: "panel" }, h("p", { class: "muted" }, cad ? "Nenhum dia lançado nesta semana." : "A escala desta semana ainda não foi publicada.")));
-    else main.append(grade(ds.filter((d) => porDia[d] && (cad || porDia[d].publicada)), porDia));
-    main.append(h("p", { class: "small muted" }, h("span", { style: `background:${VERDE};color:${VERDE_TXT};padding:0 6px;border-radius:4px` }, "Verde"), " = militar de fora do 3º GBM. Seu nome aparece em destaque."));
+      h("div", { class: "esc-bar" },
+        h("div", { class: "esc-nav" },
+          h("a", { class: "btn", href: "#/semana/" + P.isoAdd(ini, -7), "aria-label": "Semana anterior" }, P.icone("esq")),
+          h("div", { class: "esc-per" }, h("b", {}, `${ddmm(ds[0])} a ${ddmm(ds[6])}`), h("span", {}, estaSemana ? "Esta semana" : ds[0].slice(0, 4))),
+          h("a", { class: "btn", href: "#/semana/" + P.isoAdd(ini, 7), "aria-label": "Próxima semana" }, P.icone("dir")),
+          !estaSemana ? h("a", { class: "btn ghost", href: "#/" }, "Esta semana") : null,
+          cad && comDados ? h("span", { class: "chip " + (pub === comDados ? "ok" : "warn") }, pub === comDados ? "Publicada" : pub ? `Publicada em ${pub} de ${comDados} dias` : "Rascunho") : null),
+        h("div", { class: "row" },
+          visiveis.length ? h("button", { onclick: () => pdf(visiveis, porDia) }, P.icone("baixar"), "Baixar PDF") : null,
+          cad ? h("a", { class: "btn", href: "#/importar" }, "Importar planilha") : null,
+          cad ? h("a", { class: "btn primary", href: `#/editar/${ini}/7` }, comDados ? "Editar semana" : "Lançar semana") : null)));
+    const doc = h("section", { class: "panel esc-doc" }, cabecalhoDoc(ds));
+    main.append(doc);
+    if (!visiveis.length) doc.append(h("p", { class: "esc-vazio" }, cad ? "Nenhum dia lançado nesta semana." : "A escala desta semana ainda não foi publicada."));
+    else doc.append(grade(visiveis, porDia), porDias(visiveis, porDia));
+    doc.append(h("div", { class: "esc-pe" },
+      h("span", {}, h("i", { class: "q eu" }), "Seu serviço"), h("span", {}, h("i", { class: "q ext" }), "Militar de fora do 3º GBM"),
+      h("span", {}, h("i", { class: "q hoje" }), "Hoje"),
+      ultimaPub ? h("span", { class: "esc-pub" }, "Publicada em " + P.dataBR(ultimaPub.slice(0, 10))) : null));
     if (cad && comDados && P.isB1()) main.append(h("div", { class: "sticky-actions row" },
       h("button", { class: "primary", onclick: () => publicar(ds.filter((d) => porDia[d]), porDia) }, pub === comDados ? "Publicar de novo (atualizar)" : "Publicar semana")));
-    main.append(await meusServicos());
+    if (!P.perm.vol()) main.append(await meusServicos());
   }
+  // grade da semana (computador): funções nas linhas, dias nas colunas
   function grade(ds, porDia) {
-    const funcoes = [...CFG.funcoes];
-    for (const d of ds) for (const it of porDia[d]?.itens || []) if (!funcoes.some((f) => norm(f) === norm(it.f))) funcoes.push(it.f);
-    const cel = (d, f) => (porDia[d]?.itens || []).find((i) => norm(i.f) === norm(f));
-    return h("section", { class: "panel" }, h("div", { style: "overflow-x:auto" }, h("table", { class: "t", style: "min-width:900px" },
-      h("thead", {}, h("tr", {}, h("th", {}, ""), ds.map((d) => h("th", { style: "text-align:center" }, ddmm(d), h("div", { class: "small muted" }, P.diaSemana(d).slice(0, 3)),
-        porDia[d] && !porDia[d].publicada ? h("div", { class: "small", style: "color:var(--warn)" }, "rascunho") : null)))),
-      h("tbody", {}, funcoes.map((f) => h("tr", {}, h("th", { style: "white-space:nowrap;text-align:left" }, f),
-        ds.map((d) => { const c = cel(d, f), meu = c?.uid === P.me.id;
-          return h("td", { title: ehExt(c) ? "Externo" + (unidadeExt(c.nome) ? " · " + unidadeExt(c.nome) : "") : null, style: "text-align:center;font-size:.9em" + (ehExt(c) ? `;background:${VERDE};color:${VERDE_TXT}` : "") + (meu ? ";font-weight:700;outline:2px solid var(--brand)" : "") }, c ? curto(c.nome) : ""); })))))));
+    const funcoes = funcoesDe(ds, porDia), hoje = P.hoje();
+    return h("div", { class: "esc-grade" }, h("table", { class: "esc-t" },
+      h("thead", {}, h("tr", {}, h("th", { class: "esc-f" }, "Função"), ds.map((d) => h("th", { class: d === hoje ? "hoje" : "" },
+        h("span", {}, dsem(d)), h("b", {}, ddmm(d)), porDia[d] && !porDia[d].publicada ? h("small", {}, "rascunho") : null)))),
+      h("tbody", {}, funcoes.map((f) => h("tr", {}, h("th", { class: "esc-f" }, f),
+        ds.map((d) => h("td", { class: d === hoje ? "hoje" : "" }, nomeCel(celula(porDia, d, f)))))))));
+  }
+  // por dia (celular): escolhe o dia nos botões, mostra as funções
+  function porDias(ds, porDia) {
+    const funcoes = funcoesDe(ds, porDia), hoje = P.hoje();
+    let atual = ds.includes(hoje) ? hoje : ds.find((d) => (porDia[d]?.itens || []).some((i) => i.uid === P.me.id && d >= hoje)) || ds[0];
+    const lista = h("div", { class: "esc-dia" }), bts = h("div", { class: "esc-dbts", role: "tablist" });
+    const mostra = () => {
+      bts.replaceChildren(...ds.map((d) => h("button", { role: "tab", "aria-selected": d === atual ? "true" : "false",
+        class: (d === atual ? "on" : "") + (d === hoje ? " hoje" : "") + ((porDia[d]?.itens || []).some((i) => i.uid === P.me.id) ? " meu" : ""),
+        onclick: () => { atual = d; mostra(); } }, h("span", {}, dsem(d)), h("b", {}, d.slice(8)))));
+      lista.replaceChildren(h("div", { class: "esc-dt" }, P.dataBR(atual) + " · " + diaSem(atual) + (atual === hoje ? " (hoje)" : "")),
+        ...funcoes.map((f) => { const c = celula(porDia, atual, f); return c ? h("div", { class: "esc-l" }, h("span", {}, f), nomeCel(c)) : null; }).filter(Boolean));
+    };
+    mostra();
+    return h("div", { class: "esc-dias" }, bts, lista);
+  }
+  function nomeCel(c) {
+    if (!c) return h("span", { class: "esc-x" }, "—");
+    const ext = ehExt(c), meu = c.uid === P.me.id;
+    return h("span", { class: "esc-n" + (ext ? " ext" : "") + (meu ? " eu" : ""), title: ext ? "Externo" + (unidadeExt(c.nome) ? " · " + unidadeExt(c.nome) : "") : null }, curto(c.nome));
+  }
+  // PDF da semana (A4 deitado) com o mesmo cabeçalho
+  async function pdf(ds, porDia) {
+    try {
+      await P.load(P.ROOT + "assets/vendor/jspdf.umd.min.js"); await P.load(P.ROOT + "assets/vendor/jspdf.plugin.autotable.min.js");
+      const img = (u) => fetch(P.ROOT + u).then((r) => r.blob()).then((b) => new Promise((res) => { const fr = new FileReader();
+        fr.onload = () => { const im = new Image(); im.onload = () => res({ d: fr.result, w: im.width, h: im.height }); im.src = fr.result; }; fr.readAsDataURL(b); })).catch(() => null);
+      const [l1, l2] = await Promise.all([img("img/cbmpa.png"), img("img/3gbm.png?v=2")]);
+      const doc = new window.jspdf.jsPDF({ orientation: "landscape", unit: "pt", format: "a4" }), W = doc.internal.pageSize.getWidth(), M = 36;
+      if (l1) doc.addImage(l1.d, "PNG", M, 24, 48 * l1.w / l1.h, 48);
+      if (l2) doc.addImage(l2.d, "PNG", W - M - 56 * l2.w / l2.h, 20, 56 * l2.w / l2.h, 56);
+      doc.setFont("helvetica", "bold"); doc.setFontSize(10);
+      CAB.forEach((t, i) => doc.text(t, W / 2, 34 + i * 12, { align: "center" }));
+      doc.setFontSize(13); doc.text(TITULO, W / 2, 80, { align: "center" });
+      doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.text("Período: " + semanaTxt(ds), W / 2, 94, { align: "center" });
+      const funcoes = funcoesDe(ds, porDia);
+      doc.autoTable({
+        startY: 106, margin: { left: M, right: M }, theme: "grid",
+        head: [["FUNÇÃO", ...ds.map((d) => `${dsem(d)}\n${ddmm(d)}`)]],
+        body: funcoes.map((f) => [f, ...ds.map((d) => { const c = celula(porDia, d, f); return c ? curto(c.nome) : "—"; })]),
+        styles: { fontSize: 8, cellPadding: 3, halign: "center", valign: "middle", lineColor: [180, 180, 180], lineWidth: 0.5, textColor: [20, 20, 20] },
+        headStyles: { fillColor: [200, 22, 29], textColor: 255, fontStyle: "bold" },
+        columnStyles: { 0: { halign: "left", fontStyle: "bold", fillColor: [243, 244, 246], cellWidth: 104 } },
+        didParseCell: (c) => { if (c.section === "body" && c.column.index > 0) { const it = celula(porDia, ds[c.column.index - 1], funcoes[c.row.index]);
+          if (ehExt(it)) c.cell.styles.fillColor = [198, 246, 198]; if (!it) c.cell.styles.textColor = [170, 170, 170]; } },
+      });
+      const y = doc.lastAutoTable.finalY + 14;
+      doc.setFontSize(8); doc.setTextColor(90);
+      doc.text("Verde: militar de fora do 3º GBM.", M, y);
+      doc.text("Gerado pelo Portal 3º GBM em " + P.dataBR(P.hoje()), W - M, y, { align: "right" });
+      P.baixar(new Uint8Array(doc.output("arraybuffer")), `escala_${ds[0]}_a_${ds[ds.length - 1]}.pdf`, "application/pdf");
+    } catch (e) { console.error(e); P.toast("Não foi possível gerar o PDF: " + e.message, true); }
   }
   // verde só se o nome ainda estiver na lista de externos (ou na de Oficiais de Dia, no CMD DE SOS)
   // (o militar não lê o cadastro de externos: para ele vale o que foi gravado)
   const ehExt = (c) => !!c?.ext && !c.uid && (!P.podeCadastrar() || !!(nomeExt(c.nome) || (c.of && nomeOf(c.nome))));
   async function meusServicos() {
     const ls = (await P.db.list("escala", [["membrosPub", "array-contains", P.me.id]]).catch(() => []))
-      .filter((d) => d.id >= P.hoje()).sort((a, b) => (a.id > b.id ? 1 : -1)).slice(0, 10);
-    return h("section", { class: "panel" }, h("h3", {}, "Meus próximos serviços"),
+      .filter((d) => d.id >= P.hoje()).sort((a, b) => (a.id > b.id ? 1 : -1)).slice(0, 8);
+    return h("section", { class: "panel" }, h("div", { class: "ph" }, P.icone("escala"), h("h3", {}, "Meus próximos serviços")),
       !ls.length ? h("p", { class: "muted small" }, "Nenhum serviço seu nas escalas publicadas.") :
-      h("div", { class: "lines" }, ls.map((d) => h("div", { class: "row spread" },
-        h("span", {}, h("b", {}, P.dataBR(d.id)), " · " + P.diaSemana(d.id)),
-        h("span", {}, (d.itens || []).filter((i) => i.uid === P.me.id).map((i) => i.f).join(", "))))));
+      h("div", { class: "meus" }, ls.map((d) => h("a", { class: "meu-s" + (d.id === P.hoje() ? " hoje" : ""), href: "#/semana/" + d.id },
+        h("div", { class: "meu-d" }, h("b", {}, d.id.slice(8)), h("span", {}, P.MESES[+d.id.slice(5, 7) - 1].slice(0, 3))),
+        h("div", { class: "meu-t" }, h("b", {}, (d.itens || []).filter((i) => i.uid === P.me.id).map((i) => i.f).join(", ")),
+          h("span", {}, diaSem(d.id) + (d.id === P.hoje() ? " · hoje" : ""))),
+        P.icone("dir")))));
   }
   E.meusServicos = meusServicos;
 
