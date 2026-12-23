@@ -148,9 +148,14 @@
     main.append(doc);
     if (!visiveis.length) doc.append(h("p", { class: "esc-vazio" }, cad ? "Nenhum dia lançado nesta semana." : "A escala desta semana ainda não foi publicada."));
     else doc.append(grade(visiveis, porDia), porDias(visiveis, porDia));
+    const trs = trocasDe(visiveis, porDia);
+    if (trs.length) doc.append(h("div", { class: "rod-b esc-trs" }, h("h4", {}, "Trocas de serviço homologadas"), h("table", { class: "rod-af" }, h("tbody", {},
+      trs.map((t) => h("tr", {}, h("td", {}, `${ddmm(t.d)} · ${t.f}`), h("td", {}, h("b", {}, curto(t.nome)), " no lugar de ", h("b", {}, curto(t.orig.nome))),
+        h("td", {}, MODS[t.mod] || "Troca", t.mod === "autorizacao" ? h("div", { class: "small muted" }, "conta para " + curto(t.orig.nome)) : null)))))));
     if (visiveis.length) doc.append(rodapeEl(rodapeDe(ds, porDia)));
     doc.append(h("div", { class: "esc-pe" },
       h("span", {}, h("i", { class: "q eu" }), "Seu serviço"), h("span", {}, h("i", { class: "q ext" }), "Militar do Ensino"),
+      h("span", {}, h("sup", { class: "esc-tr" }, "T"), " Troca de serviço"),
       h("span", {}, h("i", { class: "q hoje" }), "Hoje"),
       ultimaPub ? h("span", { class: "esc-pub" }, "Publicada em " + P.dataBR(ultimaPub.slice(0, 10))) : null));
     if (cad && comDados && P.isB1()) main.append(h("div", { class: "sticky-actions row" },
@@ -186,10 +191,17 @@
     && a.inicio <= d && (!a.fim || a.fim >= d)) : null;
   function nomeCel(c, d) {
     if (!c) return h("span", { class: "esc-x" }, "—");
-    const ext = ehExt(c), meu = c.uid === P.me.id, af = afastadoEm(c, d);
-    return h("span", { class: "esc-n" + (ext ? " ext" : "") + (meu ? " eu" : "") + (af ? " afast" : ""),
-      title: af ? `Atenção: afastado (${af.motivo}, ${periodoAf(af)})` : ext ? "Externo" + (unidadeExt(c.nome) ? " · " + unidadeExt(c.nome) : "") : null }, af ? "⚠ " : "", curto(c.nome));
+    const ext = ehExt(c), meu = c.uid === P.me.id, af = afastadoEm(c, d), tr = trocaTxt(c);
+    const n = h("span", { class: "esc-n" + (ext ? " ext" : "") + (meu ? " eu" : "") + (af ? " afast" : "") + (tr ? " tr" : ""),
+      title: af ? `Atenção: afastado (${af.motivo}, ${periodoAf(af)})` : tr || (ext ? "Externo" + (unidadeExt(c.nome) ? " · " + unidadeExt(c.nome) : "") : null) }, af ? "⚠ " : "", curto(c.nome), tr ? h("sup", { class: "esc-tr" }, "T") : null);
+    return tr ? h("span", { class: "esc-cel" }, n, h("small", { class: "esc-orig" }, "no lugar de " + curto(c.orig.nome))) : n;
   }
+  /* trocas homologadas (Solicitações): item com troca, mod (permuta | autorizacao) e orig {nome, uid}.
+     Na autorização (sem permuta) o serviço conta para orig; na permuta, para quem tirou. */
+  const ehTroca = (c) => !!(c?.troca && c.orig?.nome);
+  const MODS = { permuta: "Permuta", autorizacao: "Autorização (sem permuta)" };
+  const trocaTxt = (c) => ehTroca(c) ? `Troca de serviço homologada · ${MODS[c.mod] || "Troca"}: ${curto(c.nome)} no lugar de ${curto(c.orig.nome)}${c.mod === "autorizacao" ? " (o serviço conta para " + curto(c.orig.nome) + ")" : ""}` : "";
+  const trocasDe = (ds, porDia) => ds.flatMap((d) => (porDia[d]?.itens || []).filter(ehTroca).map((c) => ({ d, ...c })));
   /* ---------- cadastro de afastamentos (quem cadastra; só o Comando exclui) ----------
      afastamentos/{id}: nome (como na escala), uid (login) ou pec (Pecúlio sem login), motivo, inicio, fim (vazio = sem data), obs, solId (veio de solicitação) */
   const FA = { q: "", sit: "vigentes" };
@@ -377,7 +389,7 @@
       doc.autoTable({
         startY: 106, margin: { left: M, right: M, bottom: 34 }, theme: "grid",
         head: [["FUNÇÃO", ...ds.map((d) => `${dsem(d)}\n${ddmm(d)}`)]],
-        body: funcoes.map((f) => [f, ...ds.map((d) => { const c = celula(porDia, d, f); return c ? curto(c.nome) : "—"; })]),
+        body: funcoes.map((f) => [f, ...ds.map((d) => { const c = celula(porDia, d, f); return c ? curto(c.nome) + (ehTroca(c) ? " (T)" : "") : "—"; })]),
         styles: { fontSize: 8, cellPadding: 3, halign: "center", valign: "middle", lineColor: [180, 180, 180], lineWidth: 0.5, textColor: [20, 20, 20] },
         headStyles: { fillColor: [200, 22, 29], textColor: 255, fontStyle: "bold" },
         columnStyles: { 0: { halign: "left", fontStyle: "bold", fillColor: [243, 244, 246], cellWidth: 104 } },
@@ -387,7 +399,14 @@
       const H = doc.internal.pageSize.getHeight();
       let y = doc.lastAutoTable.finalY + 10;
       const precisa = (alt) => { if (y + alt > H - 36) { doc.addPage(); y = 40; } };
-      doc.setFontSize(7.5); doc.setTextColor(110); doc.text("Em rosa: Militar do Ensino.", M, y); y += 12;
+      doc.setFontSize(7.5); doc.setTextColor(110); doc.text("Em rosa: Militar do Ensino.   (T): troca de serviço homologada.", M, y); y += 12;
+      const trs = trocasDe(ds, porDia);
+      if (trs.length) {
+        doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(20); doc.text("TROCAS DE SERVIÇO:", M, y);
+        doc.setFont("helvetica", "normal");
+        const ls = doc.splitTextToSize(trs.map((t) => `${ddmm(t.d)} ${t.f}: ${curto(t.nome)} no lugar de ${curto(t.orig.nome)} (${t.mod === "autorizacao" ? "autorização, sem permuta" : "permuta"})`).join(";  ") + ".", W - 2 * M - 100);
+        ls.forEach((l, k) => doc.text(l, M + 100, y + k * 10)); y += ls.length * 10 + 4;
+      }
       doc.setTextColor(20);
       for (const [i, o] of (rp?.obs || []).entries()) {
         const rot = `OBS.${rp.obs.length > 1 ? i + 1 : ""}: `, ls = doc.splitTextToSize(o, W - 2 * M - 40);
@@ -548,6 +567,7 @@
       const itens = funcoes.map((f) => M[f][d] && { f, nome: M[f][d].nome, ...(M[f][d].uid ? (M[f][d].uid.startsWith("pec:") ? { pec: M[f][d].uid.slice(4) } : { uid: M[f][d].uid }) : {}), ...(M[f][d].ext ? { ext: true } : {}), ...(M[f][d].of ? { of: true } : {}) }).filter(Boolean);
       const ant = docs[d] || (await P.db.get("escala", d).catch(() => null));
       if (!itens.length && !ant) continue;
+      for (const it of itens) { const a = (ant?.itens || []).find((x) => x.f === it.f && ehTroca(x)); if (a && a.uid && a.uid === it.uid) Object.assign(it, { troca: a.troca, mod: a.mod, orig: a.orig }); }
       const membros = [...new Set(itens.map((i) => i.uid).filter(Boolean))];
       const publicada = !!ant?.publicada;
       await P.db.set("escala", d, { data: d, itens, membros, publicada, membrosPub: publicada ? membros : [], atualizadoEm: P.agora(), atualizadoPor: P.me.id, atualizadoPorNome: P.nomeMil(P.me) }, true);

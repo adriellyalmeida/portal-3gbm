@@ -3,7 +3,8 @@
    (colega → analise → deferida | indeferida; recusada pelo colega; cancelada pelo militar), criadoEm, historico [{em, por, acao}],
    resposta {texto, porNome, porUid, em}, vistoEm (o militar leu a resposta).
    dados: pecId, alteracoes {campo: novo}, atual {campo: antigo} · afastamento: motivo, inicio, fim, texto, anexos
-   troca: data/funcao (meu serviço), colegaUid/colegaNome, dataColega/funcaoColega (opcional: eu tiro o dele), texto, colegaResp, colegaEm
+   troca: modalidade (permuta | autorizacao), data/funcao (meu serviço), colegaUid/colegaNome, dataColega/funcaoColega (permuta: eu tiro o dele), texto, colegaResp, colegaEm.
+     Autorização (sem permuta): o colega tira o serviço, mas ele conta para quem pediu (item da escala com mod "autorizacao" e orig).
    requerimento: assunto, texto, anexos. Anexos: [{blob, nome, mime}] em arquivos (com sol: true).
    Ambiente do militar: abre, acompanha, cancela; responde pedidos de troca. Gestão (B1 e Comando): analisa, defere ou indefere;
    deferir atualização de dados grava no Pecúlio; deferir troca troca os nomes na escala. A resposta vai ao militar nas Notificações. */
@@ -11,12 +12,13 @@
   const { h } = P;
   const S = (window.SolApp = {});
   const TIPOS = { dados: "Atualização de dados", afastamento: "Afastamento/dispensa", troca: "Troca de serviço", requerimento: "Requerimento" };
-  const SIT = { colega: ["Aguardando o colega", "warn"], analise: ["Em análise", "info"], deferida: ["Deferida", "ok"], indeferida: ["Indeferida", "red"],
-    recusada: ["Recusada pelo colega", "red"], cancelada: ["Cancelada", ""] };
+  const SIT = { colega: ["Aguardando o substituto", "warn"], analise: ["Em análise", "info"], deferida: ["Deferida", "ok"], indeferida: ["Indeferida", "red"],
+    recusada: ["Recusada pelo substituto", "red"], cancelada: ["Cancelada", ""] };
   const chip = (st) => h("span", { class: "chip " + (SIT[st]?.[1] || "") }, SIT[st]?.[0] || st);
   const dtHora = (iso) => { if (!iso) return ""; const d = new Date(iso); return isNaN(d) ? iso : `${P.pad(d.getDate())}/${P.pad(d.getMonth() + 1)}/${d.getFullYear()} ${P.pad(d.getHours())}:${P.pad(d.getMinutes())}`; };
   const sa = (s) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const ABREV = { "SUB TEN": "ST", "TEN CEL": "TCEL" };
+  const modTroca = (x) => x.modalidade || (x.dataColega ? "permuta" : "autorizacao");
   const nomeEsc = (u) => [ABREV[u.posto] || u.posto, u.guerra].filter(Boolean).join(" ");
   const gestao = () => P.isB1();
   const hist = (acao) => ({ em: P.agora(), por: P.nomeMil(P.me), acao });
@@ -119,21 +121,30 @@
       const meu = h("select", {}, opMeus.map(([v, t]) => h("option", { value: v }, t)));
       const us = (await P.usuarios()).filter((u) => u.id !== P.me.id && P.perfilDe(u) !== "voluntario" && u.posto !== "VOL CIVIL");
       const colega = h("select", {}, h("option", { value: "" }, "— escolha —"), us.map((u) => h("option", { value: u.id }, nomeEsc(u))));
-      const dele = h("select", {}, h("option", { value: "" }, "Só cobrir o meu serviço (sem troca de volta)"));
+      const mod = h("select", {}, h("option", { value: "permuta" }, "Permuta: eu tiro um serviço do substituto em troca"), h("option", { value: "autorizacao" }, "Autorização (sem permuta): o substituto só tira o meu serviço"));
+      const dele = h("select", {}, h("option", { value: "" }, "Escolha primeiro o substituto"));
+      const ajuda = h("p", { class: "small muted" });
+      const boxDele = lb("Serviço do substituto que eu vou tirar", dele);
+      mod.onchange = () => { boxDele.hidden = mod.value !== "permuta";
+        ajuda.textContent = mod.value === "permuta" ? "Na permuta, cada um tira o serviço do outro e cada serviço conta para quem o tirou."
+          : "Na autorização, o substituto tira o seu serviço no seu lugar, mas o serviço continua contando para você."; };
+      mod.onchange();
       colega.onchange = async () => {
-        dele.replaceChildren(h("option", { value: "" }, "Carregando os serviços do colega…"));
+        dele.replaceChildren(h("option", { value: "" }, "Carregando os serviços do substituto…"));
         const dias = [...Array(60).keys()].map((i) => P.isoAdd(P.hoje(), i));
         const docs = (await Promise.all(dias.map((d) => P.db.get("escala", d).catch(() => null)))).filter((d) => d?.publicada);
         const ops = docs.flatMap((d) => (d.itens || []).filter((i) => i.uid === colega.value).map((i) => [d.id + "|" + i.f, `${P.dataBR(d.id)} · ${P.diaSemana(d.id)} · ${i.f}`]));
-        dele.replaceChildren(h("option", { value: "" }, "Só cobrir o meu serviço (sem troca de volta)"), ...ops.map(([v, t]) => h("option", { value: v }, "Eu tiro o dele em " + t)));
+        dele.replaceChildren(h("option", { value: "" }, ops.length ? "— escolha —" : "O substituto não tem serviço publicado nos próximos 60 dias"), ...ops.map(([v, t]) => h("option", { value: v }, t)));
       };
-      corpo.append(lb("Meu serviço", meu), lb("Colega que vai tirar o meu serviço", P.pesquisavel(colega)), lb("Em troca", dele), lb("Motivo (opcional)", texto),
-        h("p", { class: "small muted" }, "O colega recebe o pedido e aceita ou recusa. Depois a B1 ou o Comando homologam, e a escala é atualizada."));
+      corpo.append(lb("Modalidade", mod), ajuda, lb("Meu serviço", meu), lb("Substituto que vai tirar o meu serviço", P.pesquisavel(colega)), boxDele, lb("Motivo (opcional)", texto),
+        h("p", { class: "small muted" }, "O substituto recebe o pedido e aceita ou recusa. Depois a B1 ou o Comando homologam, e a escala é atualizada."));
       coletar = () => {
         if (!colega.value) throw new Error("Escolha o colega.");
         const [data, funcao] = meu.value.split("|"), u = us.find((x) => x.id === colega.value), [dataColega, funcaoColega] = (dele.value || "|").split("|");
+        if (mod.value === "permuta" && !dataColega) throw new Error("Na permuta, escolha o serviço do substituto que você vai tirar (ou mude para Autorização).");
         if (dataColega && dataColega === data) throw new Error("Escolha datas diferentes.");
-        return { data, funcao, colegaUid: u.id, colegaNome: nomeEsc(u), dataColega: dataColega || "", funcaoColega: funcaoColega || "", texto: texto.value.trim() };
+        const perm = mod.value === "permuta";
+        return { modalidade: mod.value, data, funcao, colegaUid: u.id, colegaNome: nomeEsc(u), dataColega: perm ? dataColega : "", funcaoColega: perm ? funcaoColega : "", texto: texto.value.trim() };
       };
       arq.style.display = "none";
     }
@@ -159,7 +170,7 @@
     if (!ls.length) return main.append(h("p", { class: "muted" }, "Nenhum pedido aguardando a sua resposta."));
     for (const x of ls) main.append(h("section", { class: "panel" }, h("div", { class: "lines" },
       h("p", {}, h("b", {}, x.nome), ` pede que você tire o serviço de ${P.dataBR(x.data)} (${P.diaSemana(x.data)}) · ${x.funcao}.`),
-      x.dataColega ? h("p", {}, `Em troca, ${x.nome} tira o seu serviço de ${P.dataBR(x.dataColega)} (${P.diaSemana(x.dataColega)}) · ${x.funcaoColega}.`) : h("p", { class: "muted small" }, "Sem troca de volta (só cobertura)."),
+      x.dataColega ? h("p", {}, `Permuta: em troca, ${x.nome} tira o seu serviço de ${P.dataBR(x.dataColega)} (${P.diaSemana(x.dataColega)}) · ${x.funcaoColega}.`) : h("p", { class: "muted small" }, "Autorização (sem permuta): você tira o serviço, mas ele conta para quem pediu."),
       x.texto ? h("p", { class: "small" }, "Motivo: " + x.texto) : null,
       h("div", { class: "row" },
         h("button", { class: "primary", onclick: () => responder(x, true) }, "Aceitar"),
@@ -167,7 +178,7 @@
     async function responder(x, aceita) {
       if (!confirm(aceita ? "Aceitar a troca? Ela ainda passa pela homologação da B1 ou do Comando." : "Recusar o pedido de troca?")) return;
       await P.db.update("solicitacoes", x.id, { status: aceita ? "analise" : "recusada", colegaResp: aceita ? "aceita" : "recusada", colegaEm: P.agora(),
-        historico: [...(x.historico || []), hist(aceita ? "Colega aceitou a troca" : "Colega recusou a troca")] });
+        historico: [...(x.historico || []), hist(aceita ? "Substituto aceitou a troca" : "Substituto recusou a troca")] });
       P.toast(aceita ? "Troca aceita. Aguarde a homologação." : "Pedido recusado."); rota(P.$("#main"));
     }
   }
@@ -187,8 +198,9 @@
       x.tipo === "afastamento" ? [linha("Tipo", x.motivo), linha("Período", `${P.dataBR(x.inicio)} a ${P.dataBR(x.fim)} (${Math.round((new Date(x.fim) - new Date(x.inicio)) / 864e5) + 1} dia(s))`)] : null,
       x.tipo === "requerimento" ? linha("Assunto", x.assunto) : null,
       x.tipo === "troca" ? [linha("Serviço", `${P.dataBR(x.data)} (${P.diaSemana(x.data)}) · ${x.funcao}`), linha("Quem tira", x.colegaNome),
-        linha("Em troca", x.dataColega ? `${x.nome} tira ${P.dataBR(x.dataColega)} (${P.diaSemana(x.dataColega)}) · ${x.funcaoColega}` : "Só cobertura"),
-        linha("Colega", x.colegaResp ? (x.colegaResp === "aceita" ? "Aceitou" : "Recusou") + " em " + dtHora(x.colegaEm) : "Ainda não respondeu")] : null,
+        linha("Modalidade", modTroca(x) === "permuta" ? "Permuta" : "Autorização (sem permuta): o serviço conta para " + x.nome),
+        x.dataColega ? linha("Em troca", `${x.nome} tira ${P.dataBR(x.dataColega)} (${P.diaSemana(x.dataColega)}) · ${x.funcaoColega}`) : null,
+        linha("Substituto", x.colegaResp ? (x.colegaResp === "aceita" ? "Aceitou" : "Recusou") + " em " + dtHora(x.colegaEm) : "Ainda não respondeu")] : null,
       x.tipo === "dados" ? h("div", { class: "scroll" }, h("table", { class: "t" }, h("thead", {}, h("tr", {}, h("th", {}, "Campo"), h("th", {}, "Atual"), h("th", {}, "Pedido"))),
         h("tbody", {}, Object.entries(x.alteracoes || {}).map(([k, v]) => h("tr", {}, h("td", {}, ROTULO[k]?.[0] || k), h("td", { class: "muted" }, valor(k, x.atual?.[k])), h("td", {}, h("b", {}, valor(k, v)))))))) : null,
       x.texto ? h("div", {}, h("div", { class: "muted small" }, x.tipo === "troca" ? "Motivo" : x.tipo === "dados" ? "Observação" : "Texto"), h("p", { style: "white-space:pre-wrap" }, x.texto)) : null,
@@ -217,7 +229,7 @@
   async function analisar(x, defere) {
     const txt = h("textarea", { rows: 4, placeholder: defere ? "Observação para o militar (opcional)" : "Motivo do indeferimento" });
     const avisos = [];
-    if (defere && x.tipo === "troca") avisos.push("Os nomes serão trocados na escala. Se o serviço for CMD DE SOS ou ADJ/FISCAL, confira também o Designar serviço do Livro de Partes.");
+    if (defere && x.tipo === "troca") avisos.push(`Os nomes serão trocados na escala, com a troca sinalizada. ${modTroca(x) === "autorizacao" ? "Autorização (sem permuta): o serviço continua contando para " + x.nome + "." : "Permuta: cada serviço conta para quem o tirar."} Se o serviço for CMD DE SOS ou ADJ/FISCAL, confira também o Designar serviço do Livro de Partes.`);
     if (defere && x.tipo === "dados") avisos.push("Os dados pedidos serão gravados no Pecúlio do militar.");
     const r = await P.dialogo(defere ? (x.tipo === "troca" ? "Homologar troca" : "Deferir solicitação") : "Indeferir solicitação",
       h("div", { class: "lines", style: "min-width:min(520px,85vw)" }, avisos.map((a) => h("p", { class: "small muted" }, a)), txt), [["Cancelar", null], [defere ? "Confirmar" : "Indeferir", "ok", defere ? "primary" : "danger"]]);
@@ -250,12 +262,15 @@
   // troca os nomes na escala: no dia do pedido, o colega entra no lugar do militar; no dia do colega (se houver), o contrário
   async function aplicarTroca(x) {
     const us = await P.usuarios(true), eu = us.find((u) => u.id === x.uid), ele = us.find((u) => u.id === x.colegaUid);
-    if (!eu || !ele) throw new Error("Militar ou colega sem login ativo.");
+    if (!eu || !ele) throw new Error("Militar ou substituto sem login ativo.");
+    const mod = modTroca(x);
     const trocar = async (data, funcao, de, para) => {
       const d = await P.db.get("escala", data);
       const it = (d?.itens || []).find((i) => i.uid === de.id && i.f === funcao);
       if (!it) throw new Error(`${P.dataBR(data)}: ${nomeEsc(de)} não está mais em ${funcao} na escala.`);
-      const itens = d.itens.map((i) => (i === it ? { f: i.f, nome: nomeEsc(para), uid: para.id, troca: x.id } : i));
+      // sinalizada na escala: quem tira (nome/uid), quem estava (orig) e a modalidade; na autorização o serviço conta para orig
+      const orig = it.orig && it.troca ? it.orig : { nome: it.nome, uid: de.id };
+      const itens = d.itens.map((i) => (i === it ? { f: i.f, nome: nomeEsc(para), uid: para.id, troca: x.id, mod, orig } : i));
       const membros = [...new Set(itens.map((i) => i.uid).filter(Boolean))];
       await P.db.update("escala", data, { itens, membros, membrosPub: d.publicada ? membros : [], atualizadoEm: P.agora(), atualizadoPor: P.me.id, atualizadoPorNome: P.nomeMil(P.me) });
     };
@@ -266,8 +281,8 @@
   /* ---------- gestão: lista para análise ---------- */
   const F = { st: "abertas", tipo: "", q: "" };
   async function listaGestao(main) {
-    const fSt = h("select", {}, [["abertas", "Em aberto (análise e aguardando colega)"], ["analise", "Em análise"], ["colega", "Aguardando colega"], ["deferida", "Deferidas"],
-      ["indeferida", "Indeferidas"], ["recusada", "Recusadas pelo colega"], ["cancelada", "Canceladas"], ["", "Todas"]].map(([v, t]) => h("option", { value: v }, t)));
+    const fSt = h("select", {}, [["abertas", "Em aberto (análise e aguardando substituto)"], ["analise", "Em análise"], ["colega", "Aguardando substituto"], ["deferida", "Deferidas"],
+      ["indeferida", "Indeferidas"], ["recusada", "Recusadas pelo substituto"], ["cancelada", "Canceladas"], ["", "Todas"]].map(([v, t]) => h("option", { value: v }, t)));
     const fTipo = h("select", {}, h("option", { value: "" }, "Todos os tipos"), Object.entries(TIPOS).map(([k, t]) => h("option", { value: k }, t)));
     const busca = h("input", { type: "search", placeholder: "Militar, assunto…" });
     fSt.value = F.st; fTipo.value = F.tipo; busca.value = F.q;

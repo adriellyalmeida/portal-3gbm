@@ -312,14 +312,29 @@
       const efet = postos.map((po) => [po, ...sits.map((si) => pecs.filter((p) => (p.posto || "(sem posto)") === po && (p.situacao || "—") === si).length),
         pecs.filter((p) => (p.posto || "(sem posto)") === po).length, pecs.filter((p) => (p.posto || "(sem posto)") === po && p.uid).length]);
       // serviços por militar (escala)
-      const serv = new Map();
+      // troca homologada: item com troca + orig {nome, uid}; na autorização (sem permuta) o serviço conta para orig, na permuta para quem tirou
+      const ehTroca = (it) => !!(it.troca && it.orig?.nome);
+      const chave = (x) => x.uid || x.pec || "n:" + String(x.nome).toUpperCase();
+      const serv = new Map(), tr = new Map();
+      const pega = (m, x, base) => { const k = chave(x); if (!m.has(k)) m.set(k, { nome: x.nome, ext: !!x.ext, ...base }); return m.get(k); };
       for (const d of esc) for (const it of d.itens || []) {
-        const k = it.uid || it.pec || "n:" + it.nome;
-        const o = serv.get(k) || { nome: it.nome, ext: !!it.ext, total: 0, cmd: 0, pub: 0 };
+        const t = ehTroca(it), conta = t && it.mod === "autorizacao" ? it.orig : it;
+        const o = pega(serv, conta, { total: 0, cmd: 0, pub: 0 });
         o.total++; if (/^CMD|^ADJ/.test(String(it.f).toUpperCase())) o.cmd++; if (d.publicada) o.pub++;
-        serv.set(k, o);
+        if (!d.publicada || it.ext) continue;
+        // trocas: quem estava escalado (orig, ou o próprio) e quem tirou
+        const dono = pega(tr, t ? it.orig : it, { esc: 0, passouP: 0, passouA: 0, cobriuP: 0, cobriuA: 0 });
+        dono.esc++;
+        if (t) { const ex = pega(tr, it, { esc: 0, passouP: 0, passouA: 0, cobriuP: 0, cobriuA: 0 });
+          if (it.mod === "autorizacao") { dono.passouA++; ex.cobriuA++; } else { dono.passouP++; ex.cobriuP++; } }
       }
       const servL = [...serv.values()].sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome)).map((o) => [o.nome + (o.ext ? " (externo)" : ""), o.total, o.pub, o.cmd]);
+      const pct = (o) => o.esc ? Math.round(100 * (o.esc - o.passouP - o.passouA) / o.esc) : null;
+      const trL = [...tr.values()].filter((o) => o.esc || o.cobriuP || o.cobriuA)
+        .sort((a, b) => (pct(a) ?? 101) - (pct(b) ?? 101) || (b.passouP + b.passouA) - (a.passouP + a.passouA) || a.nome.localeCompare(b.nome))
+        .map((o) => { const p = pct(o), proprios = o.esc - o.passouP - o.passouA;
+          return [o.nome + (o.esc && !proprios ? " · nunca tirou o próprio" : ""), o.esc, proprios, o.passouP, o.passouA, o.cobriuP, o.cobriuA, p == null ? "—" : p + "%"]; });
+      const nTr = esc.reduce((s, d) => s + (d.publicada ? (d.itens || []).filter(ehTroca).length : 0), 0);
       // alterações por tipo
       if (window.LC) await LC.carregarCfg().catch(() => {});
       const catDe = (a) => { try { return LC.classificar(a).cat; } catch (_) { return a.cat || "Informe"; } };
@@ -335,12 +350,14 @@
       const solsP = sols.filter((s) => noPer(s.criadoEm));
       const TIPOS = { dados: "Atualização de dados", afastamento: "Afastamento/dispensa", troca: "Troca de serviço", requerimento: "Requerimento" };
       const SITS = ["colega", "analise", "deferida", "indeferida", "recusada", "cancelada"];
-      const NOMES = { colega: "Aguardando colega", analise: "Em análise", deferida: "Deferida", indeferida: "Indeferida", recusada: "Recusada pelo colega", cancelada: "Cancelada" };
+      const NOMES = { colega: "Aguardando substituto", analise: "Em análise", deferida: "Deferida", indeferida: "Indeferida", recusada: "Recusada pelo substituto", cancelada: "Cancelada" };
       const solL = Object.entries(TIPOS).map(([k, t]) => [t, ...SITS.map((si) => solsP.filter((s) => s.tipo === k && s.status === si).length), solsP.filter((s) => s.tipo === k).length]);
       res.replaceChildren(
         tabela("Efetivo por posto e situação (Pecúlio)", "efetivo", ["Posto/graduação", ...sits, "Total", "Com login"], efet,
           `${pecs.length} no pecúlio · ${us.filter((u) => u.ativo !== false).length} logins ativos. Situação atual (não depende do período).`),
-        tabela("Serviços na escala por militar", "servicos_escala", ["Militar", "Serviços", "Publicados", "CMD/ADJ"], servL, `${esc.length} dia(s) de escala lançados no período.`),
+        tabela("Serviços na escala por militar", "servicos_escala", ["Militar", "Serviços", "Publicados", "CMD/ADJ"], servL, `${esc.length} dia(s) de escala lançados no período. Na troca por autorização (sem permuta), o serviço conta para o militar escalado originalmente.`),
+        tabela("Trocas de serviço por militar", "trocas_servico", ["Militar", "Escalado", "Tirou os próprios", "Passou (permuta)", "Passou (autorização)", "Cobriu (permuta)", "Cobriu (autorização)", "Tirou o próprio"], nTr ? trL : [],
+          `Escalas publicadas no período, sem os militares do Ensino · ${nTr} troca(s) homologada(s). Ordenado de quem menos tira o próprio serviço. "Passou" = outro tirou o serviço dele; "Cobriu" = tirou o serviço de outro.`),
         tabela("Alterações por tipo", "alteracoes_tipo", ["Tipo", "Lançamentos"], altL,
           `${alts.length} alteração(ões) · ${alts.filter((a) => !a.despachado).length} aguardando despacho · ${provs.filter((p) => p.tipo === "Memorando").length} memorando(s) e ${provs.filter((p) => p.tipo === "Cópia autêntica").length} cópia(s) autêntica(s) emitidos.`),
         tabela("Notificações", "notificacoes", ["Indicador", "Quantidade"], notL),
