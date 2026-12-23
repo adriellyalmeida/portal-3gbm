@@ -53,6 +53,7 @@
     if (hs[0] === "editar" && P.podeCadastrar()) return editor(main, diasDe(hs[1] || inicioSemana(P.hoje()), +hs[2] || 7));
     if (hs[0] === "importar" && P.podeCadastrar()) return importar(main);
     if (hs[0] === "externos" && P.podeCadastrar()) return telaExternos(main);
+    if (hs[0] === "afastamentos" && P.podeCadastrar()) return telaAfastamentos(main);
     return ver(main, hs[0] === "semana" && hs[1] ? hs[1] : inicioSemana(P.hoje()));
   }
 
@@ -122,8 +123,9 @@
     const ds = diasDe(ini, 7);
     const cad = P.podeCadastrar();
     // quem não cadastra só lê dia publicado (o get falha se não estiver)
-    const docs = await Promise.all(ds.map((d) => P.db.get("escala", d).catch(() => null)));
+    const [docs, afs] = await Promise.all([Promise.all(ds.map((d) => P.db.get("escala", d).catch(() => null))), afastamentosDe(ds)]);
     const porDia = Object.fromEntries(ds.map((d, i) => [d, docs[i]]));
+    AFS = afs;
     const visiveis = ds.filter((d) => porDia[d] && (cad || porDia[d].publicada));
     const pub = ds.filter((d) => porDia[d]?.publicada).length, comDados = ds.filter((d) => porDia[d]).length;
     const ultimaPub = docs.map((d) => d?.publicadaEm).filter(Boolean).sort().pop();
@@ -138,6 +140,7 @@
           cad && comDados ? h("span", { class: "chip " + (pub === comDados ? "ok" : "warn") }, pub === comDados ? "Publicada" : pub ? `Publicada em ${pub} de ${comDados} dias` : "Rascunho") : null),
         h("div", { class: "row" },
           visiveis.length ? h("button", { onclick: () => pdf(visiveis, porDia, rodapeDe(ds, porDia)) }, P.icone("baixar"), "Baixar PDF") : null,
+          cad ? h("a", { class: "btn", href: "#/afastamentos" }, P.icone("ficha"), "Afastamentos") : null,
           cad && comDados ? h("button", { onclick: () => editarRodape(ds, porDia) }, P.icone("prancheta"), "Rodapé") : null,
           cad ? h("a", { class: "btn", href: "#/importar" }, "Importar planilha") : null,
           cad ? h("a", { class: "btn primary", href: `#/editar/${ini}/7` }, comDados ? "Editar semana" : "Lançar semana") : null)));
@@ -161,7 +164,7 @@
       h("thead", {}, h("tr", {}, h("th", { class: "esc-f" }, "Função"), ds.map((d) => h("th", { class: d === hoje ? "hoje" : "" },
         h("span", {}, dsem(d)), h("b", {}, ddmm(d)), porDia[d] && !porDia[d].publicada ? h("small", {}, "rascunho") : null)))),
       h("tbody", {}, funcoes.map((f) => h("tr", {}, h("th", { class: "esc-f" }, f),
-        ds.map((d) => h("td", { class: d === hoje ? "hoje" : "" }, nomeCel(celula(porDia, d, f)))))))));
+        ds.map((d) => h("td", { class: d === hoje ? "hoje" : "" }, nomeCel(celula(porDia, d, f), d))))))));
   }
   // por dia (celular): escolhe o dia nos botões, mostra as funções
   function porDias(ds, porDia) {
@@ -173,19 +176,118 @@
         class: (d === atual ? "on" : "") + (d === hoje ? " hoje" : "") + ((porDia[d]?.itens || []).some((i) => i.uid === P.me.id) ? " meu" : ""),
         onclick: () => { atual = d; mostra(); } }, h("span", {}, dsem(d)), h("b", {}, d.slice(8)))));
       lista.replaceChildren(h("div", { class: "esc-dt" }, P.dataBR(atual) + " · " + diaSem(atual) + (atual === hoje ? " (hoje)" : "")),
-        ...funcoes.map((f) => { const c = celula(porDia, atual, f); return c ? h("div", { class: "esc-l" }, h("span", {}, f), nomeCel(c)) : null; }).filter(Boolean));
+        ...funcoes.map((f) => { const c = celula(porDia, atual, f); return c ? h("div", { class: "esc-l" }, h("span", {}, f), nomeCel(c, atual)) : null; }).filter(Boolean));
     };
     mostra();
     return h("div", { class: "esc-dias" }, bts, lista);
   }
-  function nomeCel(c) {
+  // escalado no dia em que está afastado (aviso só para quem cadastra)
+  const afastadoEm = (c, d) => P.podeCadastrar() && c && d ? AFS.find((a) => ((c.uid && a.uid === c.uid) || (c.pec && a.pec === c.pec) || norm(curto(a.nome)) === norm(curto(c.nome)))
+    && a.inicio <= d && (!a.fim || a.fim >= d)) : null;
+  function nomeCel(c, d) {
     if (!c) return h("span", { class: "esc-x" }, "—");
-    const ext = ehExt(c), meu = c.uid === P.me.id;
-    return h("span", { class: "esc-n" + (ext ? " ext" : "") + (meu ? " eu" : ""), title: ext ? "Externo" + (unidadeExt(c.nome) ? " · " + unidadeExt(c.nome) : "") : null }, curto(c.nome));
+    const ext = ehExt(c), meu = c.uid === P.me.id, af = afastadoEm(c, d);
+    return h("span", { class: "esc-n" + (ext ? " ext" : "") + (meu ? " eu" : "") + (af ? " afast" : ""),
+      title: af ? `Atenção: afastado (${af.motivo}, ${periodoAf(af)})` : ext ? "Externo" + (unidadeExt(c.nome) ? " · " + unidadeExt(c.nome) : "") : null }, af ? "⚠ " : "", curto(c.nome));
   }
+  /* ---------- cadastro de afastamentos (quem cadastra; só o Comando exclui) ----------
+     afastamentos/{id}: nome (como na escala), uid (login) ou pec (Pecúlio sem login), motivo, inicio, fim (vazio = sem data), obs, solId (veio de solicitação) */
+  const FA = { q: "", sit: "vigentes" };
+  async function telaAfastamentos(main) {
+    const cfgSol = await P.db.get("config", "solicitacoes").catch(() => null), tipos = cfgSol?.tiposAfastamento || P.TIPOS_AFAST;
+    const busca = h("input", { type: "search", placeholder: "Militar ou motivo", value: FA.q });
+    const sit = h("select", {}, [["vigentes", "Vigentes e futuros"], ["vigentes-hoje", "Afastados hoje"], ["encerrados", "Encerrados"], ["", "Todos"]].map(([v, t]) => h("option", { value: v }, t)));
+    sit.value = FA.sit;
+    const res = h("section", { class: "panel" }, h("p", { class: "muted" }, "Carregando…"));
+    main.append(h("div", { class: "row spread" }, h("h2", {}, "Afastamentos"),
+        h("div", { class: "row" }, h("a", { class: "btn", href: "#/" }, "Voltar à escala"), h("button", { class: "primary", onclick: () => editar() }, "+ Novo afastamento"))),
+      h("p", { class: "small muted" }, "Férias, dispensas, licenças e outros afastamentos. Cada um aparece sozinho no rodapé de todas as semanas da escala que ele atinge. Afastamentos deferidos em Solicitações entram aqui automaticamente."),
+      h("section", { class: "panel" }, h("div", { class: "gf" }, h("label", { class: "f" }, "Situação", sit), h("label", { class: "f" }, "Buscar", busca),
+        h("div", {}, h("button", { onclick: trazer }, "Trazer do Pecúlio e das solicitações")))), res);
+    let ls = [];
+    const hoje = P.hoje();
+    async function carregar() { ls = (await P.db.list("afastamentos").catch(() => [])).sort((a, b) => (b.inicio || "").localeCompare(a.inicio || "")); mostrar(); }
+    function mostrar() {
+      Object.assign(FA, { q: busca.value, sit: sit.value });
+      const t = norm(FA.q);
+      const fs = ls.filter((a) => (!t || norm([a.nome, a.motivo, a.obs].join(" ")).includes(t))
+        && (FA.sit === "vigentes" ? !a.fim || a.fim >= hoje : FA.sit === "vigentes-hoje" ? a.inicio <= hoje && (!a.fim || a.fim >= hoje) : FA.sit === "encerrados" ? a.fim && a.fim < hoje : true));
+      const estado = (a) => a.inicio > hoje ? ["Futuro", "info"] : a.fim && a.fim < hoje ? ["Encerrado", ""] : ["Afastado", "warn"];
+      res.replaceChildren(h("h3", {}, `${fs.length} afastamento(s)`), !fs.length ? h("p", { class: "muted small" }, "Nenhum afastamento.") :
+        h("div", { class: "scroll" }, h("table", { class: "t" }, h("thead", {}, h("tr", {}, ["Militar", "Motivo", "Período", "Situação", ""].map((x) => h("th", {}, x)))),
+          h("tbody", {}, fs.map((a) => h("tr", {}, h("td", {}, h("b", {}, curto(a.nome)), a.obs ? h("div", { class: "small muted" }, a.obs) : null),
+            h("td", {}, a.motivo, a.solId ? h("div", { class: "small muted" }, "por solicitação") : null),
+            h("td", { class: "small" }, periodoAf(a) || "—", a.fim ? h("div", { class: "muted" }, `${Math.round((new Date(a.fim) - new Date(a.inicio)) / 864e5) + 1} dia(s)`) : null),
+            h("td", {}, h("span", { class: "chip " + estado(a)[1] }, estado(a)[0])),
+            h("td", { style: "white-space:nowrap" }, h("button", { class: "ghost", onclick: () => editar(a) }, "Editar"),
+              P.isAdmin() ? h("button", { class: "ghost danger", onclick: () => excluir(a) }, "Excluir") : null)))))));
+    }
+    async function editar(a = {}) {
+      const mil = h("select", {}, h("option", { value: "" }, "— escolha —"), US.map((u) => h("option", { value: u.id }, nomeEsc(u) + (u.semLogin ? " (sem login)" : ""))));
+      const u0 = US.find((u) => u.id === a.uid || (a.pec && u.id === "pec:" + a.pec)) || US.find((u) => norm(nomeEsc(u)) === norm(a.nome));
+      mil.value = u0?.id || "";
+      const mot = h("select", {}, h("option", { value: "" }, "— escolha —"), tipos.map((t) => h("option", { value: t }, t)));
+      if (a.motivo && !tipos.includes(a.motivo)) mot.append(h("option", { value: a.motivo }, a.motivo));
+      mot.value = a.motivo || "";
+      const ini = h("input", { type: "date", value: a.inicio || "" }), fim = h("input", { type: "date", value: a.fim || "" }), obs = h("input", { value: a.obs || "", placeholder: "Opcional (ex.: nº do documento)" });
+      const aviso = h("div", {});
+      const corpo = h("div", { class: "lines" }, aviso, h("label", { class: "f" }, "Militar", P.pesquisavel(mil, "Digite parte do nome…")),
+        h("div", { class: "gf" }, h("label", { class: "f" }, "Motivo", mot), h("label", { class: "f" }, "Início", ini), h("label", { class: "f" }, "Fim (vazio = sem data)", fim)),
+        h("label", { class: "f" }, "Observação", obs));
+      for (;;) {
+        const r = await P.dialogo(a.id ? "Editar afastamento" : "Novo afastamento", corpo, [["Cancelar", null], ["Salvar", "ok", "primary"]]);
+        if (r !== "ok") return;
+        const u = US.find((x) => x.id === mil.value);
+        const erro = !u ? "Escolha o militar." : !mot.value ? "Escolha o motivo." : !ini.value ? "Informe o início." : fim.value && fim.value < ini.value ? "O fim é antes do início." : "";
+        if (erro) { aviso.replaceChildren(h("div", { class: "note warn" }, erro)); continue; }
+        const d = { nome: nomeEsc(u), uid: u.semLogin ? P.DEL : u.id, pec: u.semLogin ? u.id.slice(4) : u.pecId || P.DEL, motivo: mot.value, inicio: ini.value, fim: fim.value, obs: obs.value.trim(),
+          atualizadoEm: P.agora(), atualizadoPorNome: P.nomeMil(P.me) };
+        try {
+          if (a.id) await P.db.update("afastamentos", a.id, d);
+          else { for (const k of ["uid", "pec"]) if (d[k] === P.DEL) delete d[k]; await P.db.add("afastamentos", { ...d, criadoEm: P.agora(), criadoPor: P.me.id, criadoPorNome: P.nomeMil(P.me) }); }
+          P.toast("Afastamento salvo."); return carregar();
+        } catch (e) { aviso.replaceChildren(h("div", { class: "note warn" }, "Erro ao salvar: " + e.message)); }
+      }
+    }
+    async function excluir(a) {
+      if (!confirm(`Excluir o afastamento de ${curto(a.nome)} (${a.motivo}, ${periodoAf(a)})?`)) return;
+      await P.db.del("afastamentos", a.id); P.toast("Excluído."); carregar();
+    }
+    // solicitações deferidas e situação do Pecúlio (férias, licença, afastado) que ainda não estão no cadastro
+    async function trazer() {
+      let n = 0;
+      const tem = (uid, ini) => ls.some((a) => a.uid === uid && (!ini || a.inicio === ini));
+      for (const s0 of await P.db.list("solicitacoes", [["tipo", "==", "afastamento"], ["status", "==", "deferida"]]).catch(() => [])) {
+        const u = US.find((x) => x.id === s0.uid);
+        if (!u || ls.some((a) => a.solId === s0.id) || tem(u.id, s0.inicio)) continue;
+        await P.db.add("afastamentos", { nome: nomeEsc(u), uid: u.id, motivo: s0.motivo, inicio: s0.inicio, fim: s0.fim, obs: "", solId: s0.id, criadoEm: P.agora(), criadoPor: P.me.id, criadoPorNome: P.nomeMil(P.me) }); n++;
+      }
+      const SIT = { "FÉRIAS": "Férias", "LICENÇA": "Licença", "AFASTADO": "Afastado" };
+      const semData = [];
+      for (const p of await P.db.list("peculio").catch(() => [])) if (SIT[p.situacao]) {
+        const u = US.find((x) => x.pecId === p.id || x.id === "pec:" + p.id || (p.uid && x.id === p.uid));
+        if (!u || ls.some((a) => (a.uid && a.uid === u.id || a.pec === p.id) && (!a.fim || a.fim >= hoje))) continue;
+        semData.push([u, SIT[p.situacao]]);
+      }
+      if (semData.length) {
+        const r = await P.dialogo("Situação no Pecúlio", h("div", { class: "lines" }, h("p", {}, "Estes militares estão com situação de afastamento no Pecúlio, sem afastamento vigente no cadastro. Lançar com início hoje e sem data de fim? (Depois edite as datas.)"),
+          h("ul", {}, semData.map(([u, m]) => h("li", {}, `${nomeEsc(u)} · ${m}`)))), [["Não", null], ["Lançar", "ok", "primary"]]);
+        if (r === "ok") for (const [u, m] of semData) { await P.db.add("afastamentos", { nome: nomeEsc(u), ...(u.semLogin ? { pec: u.id.slice(4) } : { uid: u.id }), motivo: m, inicio: hoje, fim: "", obs: "Situação do Pecúlio",
+          criadoEm: P.agora(), criadoPor: P.me.id, criadoPorNome: P.nomeMil(P.me) }); n++; }
+      }
+      P.toast(n ? `${n} afastamento(s) lançado(s).` : "Nada novo para trazer."); carregar();
+    }
+    sit.onchange = mostrar; busca.oninput = mostrar;
+    await carregar();
+  }
+
   /* ---------- rodapé: afastamentos da semana, observações e assinaturas ----------
      afastamentos ficam no primeiro dia lançado da semana (escala/{dia}.rodape.afast); observações e assinaturas
      vêm de config/escala (obs, assinaturas) e, ao publicar, são guardadas na semana como estavam. */
+  let AFS = [];
+  // afastamentos do cadastro que atingem os dias (fim vazio = sem data para terminar)
+  const afastamentosDe = async (ds) => (await P.db.list("afastamentos").catch(() => []))
+    .filter((a) => a.inicio && a.inicio <= ds[ds.length - 1] && (!a.fim || a.fim >= ds[0]));
   const OBS_PADRAO = [
     "Os componentes das guarnições deverão cumprir o horário de guarda do quartel durante as 24h de serviço conforme distribuição estabelecida.",
     "Todos os horários (ronda, sentinela e guarda) deverão ser assinados no mapa de ronda.",
@@ -193,7 +295,12 @@
   const ASSIN_PADRAO = [{ cargo: "CHEFE DO SETOR DE PESSOAL" }];
   function rodapeDe(ds, porDia) {
     const rp = ds.map((d) => porDia[d]?.rodape).find(Boolean) || {};
-    return { afast: rp.afast || [], obs: rp.obs || CFG.obs || OBS_PADRAO, assin: rp.assin || CFG.assinaturas || ASSIN_PADRAO };
+    const ini = ds[0], fim = ds[ds.length - 1];
+    const doCad = AFS.filter((a) => a.inicio <= fim && (!a.fim || a.fim >= ini));
+    const chave = (a) => norm(a.nome) + "|" + (a.inicio || "");
+    const antigos = (rp.afast || []).filter((a) => !doCad.some((b) => chave(b) === chave(a)));
+    const afast = [...doCad, ...antigos].sort((a, b) => (a.inicio || "").localeCompare(b.inicio || "") || String(a.nome).localeCompare(b.nome));
+    return { afast, obs: rp.obs || CFG.obs || OBS_PADRAO, assin: rp.assin || CFG.assinaturas || ASSIN_PADRAO };
   }
   const periodoAf = (a) => a.inicio && a.fim ? `${P.dataBR(a.inicio)} a ${P.dataBR(a.fim)}` : a.inicio ? "a partir de " + P.dataBR(a.inicio) : "";
   // nome da assinatura: posto + nome completo com o nome de guerra em maiúsculas e negrito
@@ -216,32 +323,8 @@
     const base = ds.find((d) => porDia[d]);
     if (!base) return P.toast("Lance a semana antes de preencher o rodapé.", true);
     const rp = rodapeDe(ds, porDia), real = US;
-    const cfgSol = await P.db.get("config", "solicitacoes").catch(() => null), tipos = cfgSol?.tiposAfastamento || P.TIPOS_AFAST;
     const selMil = (v) => { const s = h("select", {}, h("option", { value: "" }, "—"), real.map((u) => h("option", { value: u.id }, nomeEsc(u)))); s.value = v || ""; return s; };
-    // afastamentos
-    const afBox = h("div", { class: "lines" });
-    const linhaAf = (a = {}) => {
-      const u = US.find((x) => x.id === a.uid) || US.find((x) => norm(nomeEsc(x)) === norm(a.nome));
-      const mil = selMil(u?.id), mot = h("select", {}, h("option", { value: "" }, "— motivo —"), tipos.map((t) => h("option", { value: t }, t)));
-      if (a.motivo && !tipos.includes(a.motivo)) mot.append(h("option", { value: a.motivo }, a.motivo));
-      mot.value = a.motivo || ""; const ini = h("input", { type: "date", value: a.inicio || "" }), fim = h("input", { type: "date", value: a.fim || "" });
-      const el = h("div", { class: "rod-ed" }, P.pesquisavel(mil, "Militar"), mot, ini, fim, h("button", { type: "button", class: "ghost danger", "aria-label": "Tirar", onclick: () => el.remove() }, "✕"));
-      el.dados = () => { const uu = US.find((x) => x.id === mil.value); return uu ? { nome: nomeEsc(uu), ...(uu.semLogin ? {} : { uid: uu.id }), motivo: mot.value, inicio: ini.value, fim: fim.value } : null; };
-      afBox.append(el);
-    };
-    rp.afast.forEach(linhaAf);
-    const sugerir = async () => {
-      const fim = ds[ds.length - 1], ini = ds[0], ja = new Set([...afBox.children].map((e) => e.dados()?.nome).filter(Boolean));
-      let n = 0;
-      const sols = await P.db.list("solicitacoes", [["tipo", "==", "afastamento"], ["status", "==", "deferida"]]).catch(() => []);
-      for (const s0 of sols) if (s0.inicio <= fim && s0.fim >= ini) { const u = US.find((x) => x.id === s0.uid); if (u && !ja.has(nomeEsc(u))) { linhaAf({ uid: u.id, motivo: s0.motivo, inicio: s0.inicio, fim: s0.fim }); ja.add(nomeEsc(u)); n++; } }
-      const pecs = await P.db.list("peculio").catch(() => []);
-      for (const p of pecs) if (["FÉRIAS", "LICENÇA", "AFASTADO"].includes(p.situacao)) {
-        const u = US.find((x) => x.pecId === p.id || x.id === "pec:" + p.id || (p.uid && x.id === p.uid));
-        if (u && !ja.has(nomeEsc(u))) { linhaAf({ uid: u.id, motivo: { "FÉRIAS": "Férias", "LICENÇA": "Licença", "AFASTADO": "Afastado" }[p.situacao] || p.situacao }); ja.add(nomeEsc(u)); n++; }
-      }
-      P.toast(n ? `${n} afastamento(s) trazido(s). Confira as datas.` : "Nada novo nas solicitações deferidas e no Pecúlio.");
-    };
+    const proprios = ds.map((d) => porDia[d]?.rodape).find(Boolean)?.afast || []; // lançados no rodapé antes do cadastro
     // observações e assinaturas
     const obs = h("textarea", { rows: 6 }); obs.value = rp.obs.join("\n");
     const asBox = h("div", { class: "lines" });
@@ -255,14 +338,14 @@
     rp.assin.forEach(linhaAs);
     const padrao = h("input", { type: "checkbox", checked: true });
     const corpo = h("div", { class: "lines rod-wide", style: "max-height:68vh;overflow:auto" },
-      h("h4", {}, "Afastamentos desta semana"), afBox,
-      h("div", { class: "row" }, h("button", { type: "button", onclick: () => linhaAf() }, "+ Afastamento"), h("button", { type: "button", class: "ghost", onclick: sugerir }, "Trazer das solicitações e do Pecúlio")),
+      h("p", { class: "note" }, `Afastamentos: ${rp.afast.length ? rp.afast.length + " nesta semana" : "nenhum nesta semana"}. Eles vêm do `,
+        h("a", { href: "#/afastamentos" }, "cadastro de afastamentos"), " e aparecem sozinhos em todas as semanas que atingem."),
       h("h4", {}, "Observações (uma por linha)"), obs,
       h("h4", {}, "Assinaturas"), asBox, h("div", { class: "row" }, h("button", { type: "button", onclick: () => linhaAs() }, "+ Assinatura")),
       h("label", { class: "ck" }, padrao, "Usar estas observações e assinaturas como padrão nas próximas semanas"));
     const r = await P.dialogo("Rodapé da escala · " + semanaTxt(ds), corpo, [["Cancelar", null], ["Salvar", "ok", "primary"]]);
     if (r !== "ok") return;
-    const novo = { afast: [...afBox.children].map((e) => e.dados()).filter(Boolean),
+    const novo = { afast: proprios,
       obs: obs.value.split("\n").map((x) => x.trim().replace(/^OBS\.?\s*\d*\s*:\s*/i, "")).filter(Boolean),
       assin: [...asBox.children].map((e) => e.dados()).filter(Boolean) };
     try {
@@ -474,7 +557,7 @@
       }
       // observações e assinaturas valem como estavam na publicação (o padrão pode mudar depois)
       const base = ds.find((d) => porDia[d]), rp = rodapeDe(ds, porDia);
-      await P.db.set("escala", base, { rodape: { afast: rp.afast, obs: rp.obs, assin: rp.assin } }, true);
+      await P.db.set("escala", base, { rodape: { afast: porDia[base]?.rodape?.afast || [], obs: rp.obs, assin: rp.assin } }, true);
       if (aviso.checked) {
         const dest = US.map((u) => u.id);
         await P.db.add("notificacoes", { tipo: "comunicado", titulo: `Escala de serviço publicada: ${ddmm(ds[0])} a ${ddmm(ds[ds.length - 1])}`,

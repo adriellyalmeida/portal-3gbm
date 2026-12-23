@@ -587,7 +587,10 @@
     const d = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
     Object.defineProperty(sel, "value", { configurable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, v); sync(); } });
     const escolher = (o) => { if (d.get.call(sel) !== o.v) { d.set.call(sel, o.v); sel.dispatchEvent(new Event("change", { bubbles: true })); } sync(); };
-    inp.addEventListener("focus", () => { inp.select(); ddAbrir(inp, opcoes(), "", escolher); });
+    // abre ao tocar ou com a seta para baixo (não ao receber o foco sozinho, como ao abrir um diálogo)
+    const abrirTudo = () => { if (DD.inp !== inp) { inp.select(); ddAbrir(inp, opcoes(), "", escolher); } };
+    inp.addEventListener("click", abrirTudo);
+    inp.addEventListener("keydown", (e) => { if (e.key === "ArrowDown" && DD.inp !== inp) { e.preventDefault(); abrirTudo(); } }, true);
     inp.addEventListener("input", () => ddAbrir(inp, opcoes(), inp.value, escolher));
     inp.addEventListener("keydown", (e) => { if (ddTeclas(e)) return; if (e.key === "Enter") e.preventDefault(); });
     inp.addEventListener("blur", () => setTimeout(() => {

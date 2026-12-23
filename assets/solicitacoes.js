@@ -226,6 +226,9 @@
     try {
       if (defere && x.tipo === "dados") await aplicarDados(x);
       if (defere && x.tipo === "troca") await aplicarTroca(x);
+      // afastamento deferido entra no cadastro de afastamentos da Escala (aparece no rodapé da escala)
+      if (defere && x.tipo === "afastamento") await P.db.add("afastamentos", { nome: nomeEsc(P.me.id === x.uid ? P.me : (await P.usuarios()).find((u) => u.id === x.uid) || { guerra: x.nome }),
+        uid: x.uid, motivo: x.motivo, inicio: x.inicio, fim: x.fim, obs: "", solId: x.id, criadoEm: P.agora(), criadoPor: P.me.id, criadoPorNome: P.nomeMil(P.me) });
       const status = defere ? "deferida" : "indeferida";
       await P.db.update("solicitacoes", x.id, { status, resposta: { texto: txt.value.trim(), porNome: P.nomeMil(P.me), porUid: P.me.id, em: P.agora() },
         historico: [...(x.historico || []), hist(defere ? (x.tipo === "troca" ? "Troca homologada" : "Deferida") : "Indeferida")] });

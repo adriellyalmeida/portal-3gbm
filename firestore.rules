@@ -98,6 +98,13 @@ service cloud.firestore {
       allow delete: if admin();
     }
 
+    // afastamentos (cadastro da Escala): aparecem no rodapé da escala para todo o efetivo; quem cadastra lança e corrige; só o Comando exclui
+    match /afastamentos/{id} {
+      allow read: if ativo();
+      allow create, update: if cad();
+      allow delete: if admin();
+    }
+
     match /peculio/{id} {
       // o militar lê o próprio cadastro (Meus dados); correções vêm por solicitação
       allow read: if cad() || (ativo() && resource.data.get('uid', '') == request.auth.uid);
