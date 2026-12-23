@@ -17,9 +17,10 @@
     root.replaceChildren(main);
     const r = location.hash.replace(/^#\/?/, "").split("/")[0];
     // aba marcada conforme a tela (as telas trocam pelo # sem recarregar)
-    document.querySelectorAll("#nav a.tab").forEach((t) => {
-      const alvo = (t.getAttribute("href").split("#/")[1] || "");
-      if (t.getAttribute("href").includes("admin/") && alvo === (P.isAdmin() ? r || "" : "usuarios")) t.setAttribute("aria-current", "page"); else t.removeAttribute("aria-current");
+    const atual = P.isAdmin() ? r || "" : "usuarios";
+    document.querySelectorAll("#nav a").forEach((t) => {
+      const href = t.getAttribute("href"), alvo = href.split("#/")[1] || "";
+      if (href.includes("admin/") && alvo === atual) t.setAttribute("aria-current", "page"); else t.removeAttribute("aria-current");
     });
     if (!P.isB1()) return main.append(h("div", { class: "note warn" }, "O ambiente de administração é do Comando, da administração do sistema e da B1 (usuários)."));
     if (r === "usuarios" || !P.isAdmin()) return telaUsuarios(main);

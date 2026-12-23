@@ -299,31 +299,34 @@
   // abas de cada ambiente (id = módulo da página)
   const MODULOS = {
     militar: [
-      { id: "inicio", nome: "Início", href: "" },
-      { id: "escalas", nome: "Escala", href: "escalas/" },
-      { id: "livro", nome: "Minhas partes", href: "livro-de-partes/" },
-      { id: "notificacoes", nome: "Notificações", href: "notificacoes/" },
-      { id: "solicitacoes", nome: "Solicitações", href: "solicitacoes/" },
-      { id: "meusdados", nome: "Meus dados", href: "meus-dados/" },
+      { id: "inicio", nome: "Início", href: "", ico: "inicio" },
+      { id: "escalas", nome: "Escala de Serviço", href: "escalas/", ico: "escala" },
+      { id: "livro", nome: "Minhas partes", href: "livro-de-partes/", ico: "livro" },
+      { id: "notificacoes", nome: "Notificações", href: "notificacoes/", ico: "sino" },
+      { id: "solicitacoes", nome: "Solicitações", href: "solicitacoes/", ico: "troca" },
+      { id: "meusdados", nome: "Meus dados", href: "meus-dados/", ico: "ficha" },
     ],
     gestao: [
-      { id: "inicio", nome: "Início", href: "" },
-      { id: "escalas", nome: "Escala", href: "escalas/" },
-      { id: "livro", nome: "Livro de Partes", href: "livro-de-partes/", pode: () => !R.vol() },
-      { id: "livro", nome: "Designar serviço", href: "livro-de-partes/#/designar", pode: () => R.vol() },
-      { id: "alteracoes", nome: "Alterações", href: "alteracoes/" },
-      { id: "peculio", nome: "Pecúlio", href: "peculio/" },
-      { id: "notificacoes", nome: "Notificações", href: "notificacoes/", pode: () => !R.vol() },
-      { id: "solicitacoes", nome: "Solicitações", href: "solicitacoes/", pode: () => R.b1() },
+      { id: "inicio", nome: "Início", href: "", ico: "inicio" },
+      { id: "peculio", nome: "Efetivo", href: "peculio/", ico: "efetivo" },
+      { id: "escalas", nome: "Escala de Serviço", href: "escalas/", ico: "escala" },
+      { id: "alteracoes", nome: "Alterações", href: "alteracoes/", ico: "troca" },
+      { id: "notificacoes", nome: "Notificações", href: "notificacoes/", ico: "sino", pode: () => !R.vol() },
+      { id: "livro", nome: "Livro de Partes", href: "livro-de-partes/", ico: "livro", pode: () => !R.vol() },
+      { id: "livro", nome: "Designar serviço", href: "livro-de-partes/#/designar", ico: "prancheta", pode: () => R.vol() },
+      { id: "solicitacoes", nome: "Solicitações", href: "solicitacoes/", ico: "caixa", pode: () => R.b1() },
+      { id: "documentos", nome: "Documentos", href: "alteracoes/#/documentos", ico: "doc", pode: () => R.admin() },
+      { id: "relatorios", nome: "Relatórios", href: "admin/#/relatorios", ico: "grafico", pode: () => R.admin() },
+      { id: "parametros", nome: "Configurações", href: "admin/#/parametros", ico: "config", pode: () => R.admin() },
     ],
     admin: [
-      { id: "admin", nome: "Painel", href: "admin/", pode: () => R.admin() },
-      { id: "usuarios", nome: "Usuários e acessos", href: "admin/#/usuarios" },
-      { id: "permissoes", nome: "Permissões", href: "admin/#/permissoes", pode: () => R.admin() },
-      { id: "parametros", nome: "Parâmetros", href: "admin/#/parametros", pode: () => R.admin() },
-      { id: "auditoria", nome: "Auditoria", href: "admin/#/auditoria", pode: () => R.admin() },
-      { id: "backup", nome: "Backup", href: "admin/#/backup", pode: () => R.admin() },
-      { id: "relatorios", nome: "Relatórios", href: "admin/#/relatorios", pode: () => R.admin() },
+      { id: "admin", nome: "Painel", href: "admin/", ico: "painel", pode: () => R.admin() },
+      { id: "usuarios", nome: "Usuários e acessos", href: "admin/#/usuarios", ico: "efetivo" },
+      { id: "permissoes", nome: "Permissões", href: "admin/#/permissoes", ico: "escudo", pode: () => R.admin() },
+      { id: "parametros", nome: "Parâmetros", href: "admin/#/parametros", ico: "config", pode: () => R.admin() },
+      { id: "auditoria", nome: "Auditoria", href: "admin/#/auditoria", ico: "lupa", pode: () => R.admin() },
+      { id: "backup", nome: "Backup", href: "admin/#/backup", ico: "baixar", pode: () => R.admin() },
+      { id: "relatorios", nome: "Relatórios", href: "admin/#/relatorios", ico: "grafico", pode: () => R.admin() },
     ],
   };
   const ambDoModulo = (m) => Object.keys(MODULOS).filter((a) => MODULOS[a].some((x) => x.id === m));
@@ -338,21 +341,80 @@
   }
   P.trocarAmb = (a) => { localStorage.setItem("amb", a); location.href = ROOT + (a === "admin" ? (R.admin() ? "admin/" : "admin/#/usuarios") : ""); };
 
+  /* ---------- ícones (traço simples, 24×24) ---------- */
+  const ICONES = {
+    inicio: '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/>',
+    efetivo: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.2c2.9-.4 5.5 1.8 5.5 5.8"/>',
+    escala: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M7.5 14h2M11 14h2M14.5 14h2M7.5 17.5h2M11 17.5h2"/>',
+    troca: '<path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/>',
+    sino: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+    livro: '<path d="M3 5.5C5.5 4.5 9 4.5 12 6.5c3-2 6.5-2 9-1V19c-2.5-1-6-1-9 1-3-2-6.5-2-9-1z"/><path d="M12 6.5V20"/>',
+    ficha: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="11" r="2.3"/><path d="M5.5 17c.6-2 2-3 3.5-3s2.9 1 3.5 3M14.5 9.5h4M14.5 13h4"/>',
+    doc: '<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 12.5h7M9 16h7"/>',
+    grafico: '<path d="M4 20h16"/><path d="M6.5 20v-6M10.5 20V9M14.5 20v-8M18.5 20V5"/>',
+    config: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+    sair: '<path d="M10 4H5v16h5"/><path d="M14 8l4 4-4 4M18 12H9"/>',
+    megafone: '<path d="M3 10v4h3l8 4V6L6 10z"/><path d="M17.5 9a4 4 0 0 1 0 6M6 14l1.5 5h3L9 14.5"/>',
+    raio: '<path d="M13 2 5 13.5h6L10 22l9-12h-6z"/>',
+    usuario: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>',
+    escudo: '<path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
+    lupa: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+    baixar: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4 19.5h16"/>',
+    caixa: '<path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.5 5h13L21 13v6H3v-6z"/>',
+    painel: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
+    prancheta: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M8.5 10h7M8.5 13.5h7M8.5 17h4"/>',
+    menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
+    abaixo: '<path d="m6.5 9.5 5.5 5.5 5.5-5.5"/>', esq: '<path d="m14.5 6-6 6 6 6"/>', dir: '<path d="m9.5 6 6 6-6 6"/>',
+    seta: '<path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/>',
+  };
+  P.icone = (n, cls) => { const sp = document.createElement("span"); sp.className = "ico" + (cls ? " " + cls : "");
+    sp.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[n] || ""}</svg>`; return sp; };
+
+  /* moldura: menu lateral (escuro), cabeçalho vermelho com o usuário e o conteúdo */
   function shell(modulo, titulo, sub) {
     document.body.innerHTML = "";
     if (P.DEMO) document.body.append(P.h("div", { class: "demo" }, "Modo demonstração: os dados ficam só neste navegador. ",
       P.h("button", { class: "ghost", onclick: () => confirm("Apagar todos os dados de demonstração?") && P.db.resetDemo() }, "Zerar demonstração")));
     const who = P.h("div", { class: "who" });
-    document.body.append(
-      P.h("header", { class: "band" }, P.h("div", { class: "in" },
-        P.h("a", { class: "mark", href: ROOT }, P.h("img", { src: ROOT + "img/3gbm.png?v=2", alt: "" }),
-          P.h("div", { class: "mark-t" }, P.h("b", {}, titulo), P.h("span", {}, sub || "3º Grupamento Bombeiro Militar · CBMPA"))),
-        who)),
-      P.me && !P.me.trocarSenha ? P.h("nav", { class: "navbar" }, P.h("div", { class: "in tabs", id: "nav" },
-        (MODULOS[P.amb] || []).filter((m) => !m.pode || m.pode()).map((m) => P.h("a", { class: "tab", href: ROOT + m.href,
-          "aria-current": m.id === modulo || (P.amb === "admin" && m.href.endsWith("#/" + modulo)) ? "page" : null }, m.nome)))) : null,
-      P.h("main", { class: "in", id: "main" }));
+    const comMenu = !!(P.me && !P.me.trocarSenha);
+    const fechar = () => document.body.classList.remove("menu-aberto");
+    const side = comMenu ? P.h("aside", { class: "side", id: "side" },
+      P.h("a", { class: "side-mark", href: ROOT }, P.h("img", { src: ROOT + "img/3gbm.png?v=2", alt: "" }), P.h("b", {}, "3º GBM"), P.h("span", {}, "CBMPA")),
+      P.h("nav", { id: "nav", "aria-label": "Menu" }, (MODULOS[P.amb] || []).filter((m) => !m.pode || m.pode()).map((m) => P.h("a", { class: "side-i", href: ROOT + m.href, "data-mod": m.id,
+        "aria-current": m.id === modulo || (P.amb === "admin" && m.href.endsWith("#/" + modulo)) ? "page" : null, onclick: fechar },
+        P.icone(m.ico || "doc"), P.h("span", {}, m.nome), m.id === "notificacoes" ? P.h("i", { class: "badge", hidden: true }) : null))),
+      P.h("div", { class: "side-pe" }, P.h("img", { src: ROOT + "img/3gbm.png?v=2", alt: "" }), P.h("span", {}, "Vidas preservadas, sempre."))) : null;
+    document.body.append(P.h("div", { class: "app" + (comMenu ? "" : " sem-menu") }, side,
+      comMenu ? P.h("div", { class: "veu", onclick: fechar }) : null,
+      P.h("div", { class: "col" },
+        P.h("header", { class: "band" }, P.h("div", { class: "band-in" },
+          comMenu ? P.h("button", { class: "hamb", "aria-label": "Abrir o menu", onclick: () => document.body.classList.toggle("menu-aberto") }, P.icone("menu")) : null,
+          P.h("a", { class: "mark", href: ROOT }, P.h("img", { src: ROOT + "img/3gbm.png?v=2", alt: "" }),
+            P.h("div", { class: "mark-t" }, P.h("b", {}, titulo), P.h("span", {}, sub || "3º Grupamento Bombeiro Militar · CBMPA"))),
+          who)),
+        P.h("main", { class: "in", id: "main" }))));
     return who;
+  }
+  // menu do usuário no cabeçalho: nome, perfil e ambiente; troca de ambiente, meus dados e sair
+  function menuUsuario(who, me) {
+    const ambs = P.ambientes(), nomeAmb = (a) => P.AMBIENTES.find((x) => x[0] === a)[1];
+    const pop = P.h("div", { class: "who-pop", hidden: true, role: "menu" },
+      ambs.length > 1 ? [P.h("div", { class: "who-t" }, "Ambiente"), ...ambs.map((a) => P.h("button", { role: "menuitemradio", "aria-checked": a === P.amb ? "true" : "false",
+        class: a === P.amb ? "on" : "", onclick: () => a !== P.amb && P.trocarAmb(a) }, nomeAmb(a)))] : null,
+      !R.vol() ? P.h("a", { href: ROOT + "meus-dados/", role: "menuitem" }, "Meus dados") : null,
+      P.h("button", { role: "menuitem", onclick: () => P.db.logout() }, "Sair"));
+    const bt = P.h("button", { class: "who-bt", "aria-haspopup": "menu", "aria-expanded": "false", onclick: (ev) => {
+      ev.stopPropagation(); pop.hidden = !pop.hidden; bt.setAttribute("aria-expanded", String(!pop.hidden)); } },
+      P.h("span", { class: "avatar" }, P.icone("usuario")),
+      P.h("span", { class: "who-n" }, P.h("b", {}, P.nomeMil(me) || me.email), P.h("small", {}, P.nomePerfil(me) + (me.admin ? " · Adm" : "") + (ambs.length > 1 ? " · " + nomeAmb(P.amb) : ""))),
+      P.icone("abaixo"));
+    document.addEventListener("click", () => { pop.hidden = true; bt.setAttribute("aria-expanded", "false"); });
+    who.append(P.h("div", { class: "who-m" }, bt, pop), P.h("button", { class: "who-sair", onclick: () => P.db.logout() }, P.icone("sair"), P.h("span", {}, "Sair")));
+    // notificações pendentes no menu
+    if (!R.vol()) P.db.list("notificacoes", [["destinatarios", "array-contains", me.id]]).then((ls) => {
+      const n = ls.filter((x) => (x.tipo === "memorando" ? !x.resposta : !(x.leituras || {})[me.id])).length;
+      document.querySelectorAll(".side-i .badge").forEach((b) => { b.textContent = n; b.hidden = !n; });
+    }).catch(() => {});
   }
 
   function telaLogin(titulo) {
@@ -448,11 +510,13 @@
       escolherAmb(opt.modulo);
       if (!sessionStorage.getItem("entrou")) { sessionStorage.setItem("entrou", "1"); P.audit("Entrada no portal", "", (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "celular" : "computador") + (P.DEMO ? " · demonstração" : "")); }
       const who = shell(opt.modulo, opt.titulo, opt.sub);
-      const ambs = P.ambientes();
-      if (ambs.length > 1) who.append(P.h("div", { class: "amb", role: "group", "aria-label": "Ambiente" },
-        ambs.map((a) => P.h("button", { class: a === P.amb ? "on" : "", "aria-pressed": a === P.amb ? "true" : "false", onclick: () => a !== P.amb && P.trocarAmb(a) },
-          P.AMBIENTES.find((x) => x[0] === a)[1]))));
-      who.append(P.h("span", { class: "who-n" }, P.nomeMil(me) || me.email), P.h("button", { onclick: () => P.db.logout() }, "Sair"));
+      menuUsuario(who, me);
+      // item do menu com o mesmo endereço (inclusive o #) fica marcado; telas trocadas pelo # remarcam
+      const marcarNav = () => {
+        const ls = [...document.querySelectorAll("#nav a")], igual = ls.filter((a) => a.href === location.href && location.hash.length > 2);
+        if (igual.length) ls.forEach((a) => (igual.includes(a) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+      };
+      marcarNav(); window.addEventListener("hashchange", marcarNav);
       try { await opt.inicio(P.$("#main")); }
       catch (er) { console.error(er); P.$("#main").append(P.h("div", { class: "note warn" }, "Erro ao carregar: " + (er.message || er))); }
     });
