@@ -530,7 +530,7 @@
      nem apagado depois. Com soSeVazia, só grava se a semana ainda não tem versão (estado de antes do controle de versões). */
   // módulos desligados por enquanto: o botão aparece apagado e a página avisa (o Comando ainda abre as Configurações do livro)
   P.INATIVOS = ["livro"];
-  P.inativo = (id) => P.INATIVOS.includes(id);
+  P.inativo = (id) => P.INATIVOS.includes(id) && !P.perm.sys(); // a administração do sistema continua usando, para ajustar
   P.inicioSemanaEsc = (iso) => { const d = new Date(iso + "T12:00:00"); return P.isoAdd(iso, -((d.getDay() - 5 + 7) % 7)); };
   P.versaoEscala = async function (datas, motivo, opt = {}) {
     const inis = [...new Set(datas.filter(Boolean).map(P.inicioSemanaEsc))];

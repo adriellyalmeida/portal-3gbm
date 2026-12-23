@@ -39,7 +39,7 @@ Guia para o Claude trabalhar neste repositório. Responda em português.
 - Meus dados: o militar lê o próprio `peculio` (`uid` = login) e pede correção (solicitação `dados`).
 
 ## Livro de Partes
-- **Inativo por enquanto** (`P.INATIVOS = ["livro"]` em core.js): os itens do menu (Livro de Partes, Minhas partes, Designar serviço) e o acesso rápido aparecem apagados com "inativo", o Início não mostra partes, e a página avisa que está inativa (o Comando ainda abre `#/config`, que guarda listas e numerações usadas pelas Alterações). Para reativar, tire "livro" da lista.
+- **Inativo por enquanto** (`P.INATIVOS = ["livro"]` em core.js): os itens do menu (Livro de Partes, Minhas partes, Designar serviço) e o acesso rápido aparecem apagados com "inativo" para todos, menos a administração do sistema (`admin`), que continua usando para ajustar; o Início não mostra partes, e a página avisa que está inativa (o Comando ainda abre `#/config`, que guarda listas e numerações usadas pelas Alterações). Para reativar, tire "livro" da lista.
 - `servico/{AAAA-MM-DD}`: `ofDia`, `adjunto`, `auxiliar` (`{uid, nome}`), `membros` [uids], `numero` (sequência anual em `config/numeracao`). Lançado pela B1. Define quem acessa a parte.
 - `partes/{AAAA-MM-DD}`: `status` (`aberta` → `revisao` → `fechada` → `assinada` → `visada`), `conteudo` (seções I–X), `juntada` (anexos), `cientes` (por participação), `pdf.original|assinado|final`, `versao` (conferência de edição simultânea), `historico`.
 - Quem faz o quê: Adjunto redige (aberta); Auxiliar só anexa (aberta/revisão); Of de Dia revisa, fecha (gera PDF), envia o assinado gov.br ou reabre; Administração dá ciente e envia o PDF com visto gov.br.
