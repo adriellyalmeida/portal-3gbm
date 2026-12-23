@@ -38,6 +38,9 @@
     const main = h("div", { style: "display:flex;flex-direction:column;gap:18px" });
     root.replaceChildren(main);
     const hs = location.hash.replace(/^#\/?/, "").split("/");
+    if (P.inativo("livro") && !(hs[0] === "config" && P.isAdmin())) return main.append(h("section", { class: "panel" }, h("h2", {}, "Livro de Partes"),
+      h("p", {}, "O Livro de Partes digital está inativo por enquanto. As alterações continuam sendo lançadas na aba Alterações."),
+      h("a", { class: "btn", href: P.ROOT }, "Voltar ao início")));
     if (P.isVol()) return telaDesignar(main, hs[0] === "designar" || hs[0] === "mes" ? hs[1] : null); // voluntário: só a escala de serviço
     if (hs[0] === "parte" && /^\d{4}-\d\d-\d\d$/.test(hs[1] || "")) return telaParte(main, hs[1]);
     if (hs[0] === "designar" && P.isB1()) return telaDesignar(main, hs[1]);

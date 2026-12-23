@@ -380,7 +380,9 @@
     const fechar = () => document.body.classList.remove("menu-aberto");
     const side = comMenu ? P.h("aside", { class: "side", id: "side" },
       P.h("a", { class: "side-mark", href: ROOT }, P.h("img", { src: ROOT + "img/3gbm.png?v=2", alt: "" }), P.h("b", {}, "3º GBM"), P.h("span", {}, "CBMPA")),
-      P.h("nav", { id: "nav", "aria-label": "Menu" }, (MODULOS[P.amb] || []).filter((m) => !m.pode || m.pode()).map((m) => P.h("a", { class: "side-i", href: ROOT + m.href, "data-mod": m.id,
+      P.h("nav", { id: "nav", "aria-label": "Menu" }, (MODULOS[P.amb] || []).filter((m) => !m.pode || m.pode()).map((m) => P.inativo(m.id) ?
+        P.h("span", { class: "side-i off", title: "Módulo inativo por enquanto", "aria-disabled": "true" }, P.icone(m.ico || "doc"), P.h("span", {}, m.nome), P.h("small", { class: "em-breve" }, "inativo")) :
+        P.h("a", { class: "side-i", href: ROOT + m.href, "data-mod": m.id,
         "aria-current": m.id === modulo || (P.amb === "admin" && m.href.endsWith("#/" + modulo)) ? "page" : null, onclick: fechar },
         P.icone(m.ico || "doc"), P.h("span", {}, m.nome), m.id === "notificacoes" ? P.h("i", { class: "badge", hidden: true }) : null))),
       P.h("div", { class: "side-pe" }, P.h("img", { src: ROOT + "img/3gbm.png?v=2", alt: "" }), P.h("span", {}, "Os guardiões de Ananindeua"))) : null;
@@ -526,6 +528,9 @@
   /* versões da escala ordinária: escalaVersoes/{id} = {ini (sexta que abre a semana), n, motivo, dias {AAAA-MM-DD: {itens, publicada}},
      rodape, em, porUid, porNome}. Cada gravação, publicação ou troca homologada guarda a semana inteira como ficou; nada é alterado
      nem apagado depois. Com soSeVazia, só grava se a semana ainda não tem versão (estado de antes do controle de versões). */
+  // módulos desligados por enquanto: o botão aparece apagado e a página avisa (o Comando ainda abre as Configurações do livro)
+  P.INATIVOS = ["livro"];
+  P.inativo = (id) => P.INATIVOS.includes(id);
   P.inicioSemanaEsc = (iso) => { const d = new Date(iso + "T12:00:00"); return P.isoAdd(iso, -((d.getDay() - 5 + 7) % 7)); };
   P.versaoEscala = async function (datas, motivo, opt = {}) {
     const inis = [...new Set(datas.filter(Boolean).map(P.inicioSemanaEsc))];

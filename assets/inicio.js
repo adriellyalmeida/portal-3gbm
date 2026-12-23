@@ -49,7 +49,9 @@
   }
   function acesso(itens) {
     return h("section", { class: "panel" }, cab("raio", "Acesso rápido"),
-      h("div", { class: "rapido" }, itens.filter(Boolean).map(([ico, t, href]) => h("a", { href }, P.icone(ico), h("span", {}, t)))));
+      h("div", { class: "rapido" }, itens.filter(Boolean).map(([ico, t, href]) => /^livro-de-partes\//.test(href) && P.inativo("livro")
+        ? h("span", { class: "off", title: "Módulo inativo por enquanto" }, P.icone(ico), h("span", {}, t), h("small", { class: "em-breve" }, "inativo"))
+        : h("a", { href }, P.icone(ico), h("span", {}, t)))));
   }
   const lema = () => h("div", { class: "lema" }, h("span", {}, "Disciplina • Compromisso • Serviço"), h("img", { src: "img/3gbm.png?v=2", alt: "" }));
 
@@ -159,7 +161,7 @@
             ["livro", "Minhas partes", "livro-de-partes/"], ["ficha", "Meu cadastro", "meus-dados/"], ["doc", "Afastamento", "solicitacoes/#/nova/afastamento"],
             ["caixa", "Requerimento", "solicitacoes/#/nova/requerimento"], ["prancheta", "Solicitações", "solicitacoes/"]]),
           lema())));
-    const lv = await meuLivro(); if (lv) livro.append(lv);
+    const lv = P.inativo("livro") ? null : await meuLivro(); if (lv) livro.append(lv);
   }
 
   /* ---------- ambiente de gestão ---------- */
@@ -192,8 +194,8 @@
     if (!dias(semProx).length) itens.push(h("a", { href: "escalas/#/semana/" + semProx, class: "nl-i" }, h("i", { class: "dot laranja" }),
       h("div", { class: "nl-t" }, h("b", {}, `Escala de ${P.dataBR(semProx)} a ${P.dataBR(P.isoAdd(semProx, 6))} ainda não lançada`)), h("span", { class: "chip warn" }, "lançar")));
     for (const ini of [semAtual, semProx]) item(dias(ini).filter((d) => !d.publicada).length, `Dias não publicados na escala de ${P.dataBR(ini)} a ${P.dataBR(P.isoAdd(ini, 6))}`, "escalas/#/semana/" + ini);
-    if (adm) item(partes.filter((p) => p.status === "assinada").length, "Partes aguardando seu visto", "livro-de-partes/", "red");
-    item(partes.filter((p) => p.status !== "assinada").length, "Partes em revisão ou aguardando assinatura do Of de Dia", "livro-de-partes/", "info");
+    if (adm && !P.inativo("livro")) item(partes.filter((p) => p.status === "assinada").length, "Partes aguardando seu visto", "livro-de-partes/", "red");
+    if (!P.inativo("livro")) item(partes.filter((p) => p.status !== "assinada").length, "Partes em revisão ou aguardando assinatura do Of de Dia", "livro-de-partes/", "info");
     if (window.EF) item(pecs.filter((p) => EF.pendencias(p).length).length, "Militares do Pecúlio com campos a completar", "peculio/");
     item(pecs.filter((p) => !p.uid && p.posto !== "VOL CIVIL" && !["TRANSFERIDO", "INATIVO"].includes(p.situacao)).length, "Militares do Pecúlio sem login", b1 ? "admin/#/usuarios" : "peculio/", "info");
     item(exts.filter((x) => !x.unidade).length, "Militares externos sem unidade", "peculio/#/externos");
