@@ -54,6 +54,7 @@
     if (hs[0] === "importar" && P.podeCadastrar()) return importar(main);
     if (hs[0] === "externos" && P.podeCadastrar()) return telaExternos(main);
     if (hs[0] === "afastamentos" && P.podeCadastrar()) return telaAfastamentos(main);
+    if (hs[0] === "versoes" && P.podeCadastrar()) return telaVersoes(main, hs[1] || P.hoje(), hs[2]);
     return ver(main, hs[0] === "semana" && hs[1] ? hs[1] : inicioSemana(P.hoje()));
   }
 
@@ -145,6 +146,7 @@
           visiveis.length ? h("button", { onclick: () => pdf(visiveis, porDia, rodapeDe(ds, porDia)) }, P.icone("baixar"), "Baixar PDF") : null,
           cad ? h("a", { class: "btn", href: "#/afastamentos" }, P.icone("ficha"), "Afastamentos") : null,
           cad && comDados ? h("button", { onclick: () => editarRodape(ds, porDia) }, P.icone("prancheta"), "Rodapé") : null,
+          cad && comDados ? h("a", { class: "btn", href: "#/versoes/" + ini }, P.icone("caixa"), "Versões") : null,
           cad ? h("a", { class: "btn", href: "#/importar" }, "Importar planilha") : null,
           cad ? h("a", { class: "btn primary", href: `#/editar/${ini}/7` }, comDados ? "Editar semana" : "Lançar semana") : null)));
     const doc = h("section", { class: "panel esc-doc" }, cabecalhoDoc(ds));
@@ -229,6 +231,56 @@
   const MODS = { permuta: "Permuta", autorizacao: "Autorização (sem permuta)" };
   const trocaTxt = (c) => ehTroca(c) ? `Troca de serviço homologada · ${MODS[c.mod] || "Troca"}: ${curto(c.nome)} no lugar de ${curto(c.orig.nome)}${c.mod === "autorizacao" ? " (o serviço conta para " + curto(c.orig.nome) + ")" : ""}` : "";
   const trocasDe = (ds, porDia) => ds.flatMap((d) => (porDia[d]?.itens || []).filter(ehTroca).map((c) => ({ d, ...c })));
+  /* ---------- versões da semana (escalaVersoes, gravadas por P.versaoEscala no core) ----------
+     cada edição, importação, publicação ou troca homologada guarda a semana inteira; aqui se consulta, compara e baixa o PDF de cada uma */
+  async function telaVersoes(main, ini, nAberta) {
+    ini = inicioSemana(ini);
+    const ds = diasDe(ini, 7);
+    ESC = {}; AFS = await afastamentosDe(ds);
+    const vs = (await P.db.list("escalaVersoes", [["ini", "==", ini]]).catch((e) => { P.toast(e.message, true); return []; })).sort((a, b) => b.n - a.n);
+    const porDiaDe = (v) => Object.fromEntries(ds.map((d) => [d, v.dias?.[d] ? { ...v.dias[d], rodape: d === ds.find((x) => v.dias[x]) ? v.rodape : null, versao: v.n } : null]));
+    const quando = (iso) => `${P.dataBR(iso.slice(0, 10))} ${iso.slice(11, 16)}`;
+    // diferenças para a versão anterior: célula a célula, e dias publicados
+    const difs = (v, ant) => {
+      if (!ant) return [];
+      const out = [];
+      for (const d of ds) {
+        const a = ant.dias?.[d], b = v.dias?.[d];
+        if (!a && !b) continue;
+        if (!!a?.publicada !== !!b?.publicada) out.push(`${ddmm(d)}: ${b?.publicada ? "publicada" : "volta a rascunho"}`);
+        const fs = [...new Set([...(a?.itens || []), ...(b?.itens || [])].map((i) => i.f))];
+        for (const f of fs) { const x = (a?.itens || []).find((i) => i.f === f), y = (b?.itens || []).find((i) => i.f === f);
+          if (curto(x?.nome || "") !== curto(y?.nome || "")) out.push(`${ddmm(d)} · ${f}: ${x ? curto(x.nome) : "—"} → ${y ? curto(y.nome) : "—"}`); }
+      }
+      return out;
+    };
+    main.append(h("div", { class: "row spread" }, h("h2", {}, "Versões da escala · " + semanaTxt(ds)),
+        h("div", { class: "row" }, h("a", { class: "btn", href: "#/versoes/" + P.isoAdd(ini, -7) }, P.icone("esq")), h("a", { class: "btn", href: "#/versoes/" + P.isoAdd(ini, 7) }, P.icone("dir")),
+          h("a", { class: "btn", href: "#/semana/" + ini }, "Voltar à escala"))),
+      h("p", { class: "small muted" }, "Cada edição, importação, publicação e troca homologada guarda a semana inteira como ficou. As versões não podem ser alteradas nem apagadas. O PDF de cada versão é gerado com os nomes daquela versão."));
+    if (!vs.length) return main.append(h("section", { class: "panel" }, h("p", { class: "muted" }, "Nenhuma versão guardada para esta semana. A primeira é criada na próxima edição, publicação ou troca.")));
+    const abrir = h("section", { class: "panel", hidden: true });
+    const ver = (v) => {
+      const pd = porDiaDe(v), vis = ds.filter((d) => pd[d]);
+      abrir.hidden = false;
+      abrir.replaceChildren(h("div", { class: "row spread" }, h("h3", {}, `Versão ${v.n} · ${v.motivo}`), h("span", { class: "small muted" }, `${quando(v.em)} · ${v.porNome}`)),
+        h("div", { class: "esc-doc" }, cabecalhoDoc(ds), grade(vis, pd)));
+      abrir.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    main.append(h("section", { class: "panel" }, h("div", { class: "scroll" }, h("table", { class: "t" },
+      h("thead", {}, h("tr", {}, ["Versão", "Quando", "Por", "O que mudou", ""].map((x) => h("th", {}, x)))),
+      h("tbody", {}, vs.map((v, i) => { const df = difs(v, vs[i + 1]), pd = porDiaDe(v);
+        return h("tr", {}, h("td", {}, h("b", {}, "v" + v.n), i === 0 ? h("div", { class: "chip ok" }, "atual") : null),
+          h("td", { class: "small", style: "white-space:nowrap" }, quando(v.em)), h("td", { class: "small" }, v.porNome),
+          h("td", { class: "small" }, h("b", {}, v.motivo), v.detalhe ? " · " + v.detalhe : "",
+            !vs[i + 1] ? h("div", { class: "muted" }, "primeira versão guardada") : !df.length ? h("div", { class: "muted" }, "sem mudança de nomes") :
+            h("details", { open: df.length <= 4 }, h("summary", {}, `${df.length} mudança(s)`), h("ul", { style: "margin:4px 0 0;padding-left:18px" }, df.map((t) => h("li", {}, t))))),
+          h("td", { style: "white-space:nowrap" }, h("button", { class: "ghost", onclick: () => ver(v) }, "Ver"),
+            h("button", { class: "ghost", onclick: () => pdf(ds.filter((d) => pd[d]), pd, rodapeDe(ds, pd), { versao: v.n }) }, "PDF")));
+      }))))), abrir);
+    const alvo = nAberta && vs.find((v) => String(v.n) === String(nAberta)); if (alvo) ver(alvo);
+  }
+
   /* ---------- cadastro de afastamentos (quem cadastra; só o Comando exclui) ----------
      afastamentos/{id}: nome (como na escala), uid (login) ou pec (Pecúlio sem login), motivo, inicio, fim (vazio = sem data), obs, solId (veio de solicitação) */
   const FA = { q: "", sit: "vigentes" };
@@ -395,7 +447,7 @@
   }
 
   // PDF da semana (A4 deitado) com o mesmo cabeçalho
-  async function pdf(ds, porDia, rp) {
+  async function pdf(ds, porDia, rp, opt = {}) {
     try {
       await P.load(P.ROOT + "assets/vendor/jspdf.umd.min.js"); await P.load(P.ROOT + "assets/vendor/jspdf.plugin.autotable.min.js");
       const img = (u) => fetch(P.ROOT + u).then((r) => r.blob()).then((b) => new Promise((res) => { const fr = new FileReader();
@@ -472,7 +524,8 @@
       for (let i = 1; i <= n; i++) {
         doc.setPage(i); doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(110);
         doc.setDrawColor(200); doc.setLineWidth(0.4); doc.line(M, H - 26, W - M, H - 26);
-        doc.text(`${TITULO} · ${semanaTxt(ds)}`, M, H - 15);
+        const ver = opt.versao || Math.max(0, ...ds.map((d) => porDia[d]?.versao || 0));
+        doc.text(`${TITULO} · ${semanaTxt(ds)}${ver ? " · versão " + ver : ""}`, M, H - 15);
         doc.text(ger, W / 2, H - 15, { align: "center" });
         doc.setFont("helvetica", "bold"); doc.text(`Página ${i} de ${n}`, W - M, H - 15, { align: "right" });
       }
@@ -525,7 +578,9 @@
       try {
         if (!(await resolverPendentes(M, verdes))) { salvar.disabled = false; return; }
         if (!(await conferirFolga(ds, M))) { salvar.disabled = false; return; }
+        await P.versaoEscala(ds, "Estado anterior ao controle de versões", { soSeVazia: true }).catch(() => {});
         const n = await gravar(ds, funcoes, M, docs);
+        await P.versaoEscala(ds, importado ? "Importação da planilha" : "Edição da escala").catch((e) => P.toast("A escala foi salva, mas a versão não: " + e.message, true));
         P.toast(`${n} dia(s) salvos.`);
         location.hash = "#/semana/" + inicioSemana(ds[0]);
       } catch (er) { console.error(er); P.toast("Erro ao salvar: " + er.message, true); salvar.disabled = false; }
@@ -622,13 +677,18 @@
 
   /* ---------- publicar: efetivo vê, livro recebe Of de Dia e Adjunto, comunicado opcional ---------- */
   async function publicar(ds, porDia) {
-    const aviso = h("input", { type: "checkbox", checked: !ds.every((d) => porDia[d]?.publicada) });
+    // já publicada antes (algum dia): a nova publicação é uma retificação, e o comunicado diz isso
+    const jaPub = ds.some((d) => porDia[d]?.publicada || porDia[d]?.publicadaEm);
+    const aviso = h("input", { type: "checkbox", checked: true });
     const r = await P.dialogo("Publicar escala", h("div", { class: "lines" },
       h("p", {}, `Publicar a escala de ${semanaTxt(ds)}? O efetivo passa a ver a escala, e no Livro de Partes o CMD DE SOS vira o Oficial de Dia e o ADJ/FISCAL o Adjunto de cada dia (o Auxiliar continua em "Designar serviço"; dias com parte já fechada não mudam).`),
-      h("label", { class: "ck" }, aviso, "Avisar o efetivo (comunicado nas Notificações)")), [["Cancelar", null], ["Publicar", "ok", "primary"]]);
+      jaPub ? h("p", { class: "note warn" }, "Esta escala já foi publicada: a nova publicação sai como RETIFICAÇÃO, e o comunicado informa o efetivo das mudanças.") : null,
+      h("label", { class: "ck" }, aviso, jaPub ? "Avisar o efetivo da retificação (comunicado nas Notificações)" : "Avisar o efetivo (comunicado nas Notificações)")),
+      [["Cancelar", null], [jaPub ? "Publicar retificação" : "Publicar", "ok", "primary"]]);
     if (r !== "ok") return;
     const problemas = [];
     try {
+      await P.versaoEscala(ds, "Estado anterior ao controle de versões", { soSeVazia: true }).catch(() => {});
       for (const d of ds) {
         const doc = porDia[d];
         await P.db.update("escala", d, { publicada: true, membrosPub: doc.membros || [], publicadaEm: P.agora(), publicadaPorNome: P.nomeMil(P.me) });
@@ -637,10 +697,25 @@
       // observações e assinaturas valem como estavam na publicação (o padrão pode mudar depois)
       const base = ds.find((d) => porDia[d]), rp = rodapeDe(ds, porDia);
       await P.db.set("escala", base, { rodape: { afast: porDia[base]?.rodape?.afast || [], obs: rp.obs, assin: rp.assin } }, true);
+      // mudanças desde a última publicação (pelas versões guardadas)
+      const ini0 = inicioSemana(ds[0]);
+      const antes = jaPub ? (await P.db.list("escalaVersoes", [["ini", "==", ini0]]).catch(() => [])).sort((a, b) => b.n - a.n)
+        .find((v) => Object.values(v.dias || {}).some((x) => x.publicada)) : null;
+      await P.versaoEscala(ds, jaPub ? "Retificação (nova publicação)" : "Publicação")
+        .catch((e) => P.toast("Publicada, mas a versão não foi guardada: " + e.message, true));
+      const mud = [];
+      if (antes) for (const d of ds) { const a = antes.dias?.[d]?.itens || [], b = porDia[d]?.itens || [];
+        for (const f of [...new Set([...a, ...b].map((i) => i.f))]) { const x = a.find((i) => i.f === f), y = b.find((i) => i.f === f);
+          if (curto(x?.nome || "") !== curto(y?.nome || "")) mud.push(`${ddmm(d)} (${dsem(d).toLowerCase()}) · ${f}: ${x ? curto(x.nome) : "—"} → ${y ? curto(y.nome) : "—"}`); } }
+      const nv = Math.max(0, ...(await Promise.all(ds.map((d) => P.db.get("escala", d).catch(() => null)))).map((x) => x?.versao || 0));
       if (aviso.checked) {
         const dest = US.map((u) => u.id);
-        await P.db.add("notificacoes", { tipo: "comunicado", titulo: `Escala de serviço publicada: ${ddmm(ds[0])} a ${ddmm(ds[ds.length - 1])}`,
-          texto: `A escala de serviço ordinário de ${semanaTxt(ds)} está publicada no portal, na aba Escala. Confira os seus serviços.`,
+        await P.db.add("notificacoes", { tipo: "comunicado",
+          titulo: jaPub ? `Escala de serviço RETIFICADA: ${ddmm(ds[0])} a ${ddmm(ds[ds.length - 1])}` : `Escala de serviço publicada: ${ddmm(ds[0])} a ${ddmm(ds[ds.length - 1])}`,
+          texto: jaPub
+            ? `A escala de serviço ordinário de ${semanaTxt(ds)} foi RETIFICADA${nv ? " (versão " + nv + ")" : ""}. Confira os seus serviços na aba Escala.` +
+              (mud.length ? `\n\nMudanças em relação à publicação anterior:\n${mud.slice(0, 30).map((m) => "• " + m).join("\n")}${mud.length > 30 ? `\n… e mais ${mud.length - 30}.` : ""}` : "")
+            : `A escala de serviço ordinário de ${semanaTxt(ds)} está publicada no portal, na aba Escala. Confira os seus serviços.`,
           alvoTexto: "Todo o efetivo", destinatarios: dest, leituras: {}, criadoEm: P.agora(), criadoPor: P.me.id, criadoPorNome: P.nomeMil(P.me) });
       }
       if (problemas.length) await P.dialogo("Publicada, com avisos", h("div", { class: "lines" }, h("p", {}, "A escala foi publicada. No Livro de Partes:"),

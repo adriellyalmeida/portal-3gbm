@@ -523,6 +523,28 @@
   };
 
   /* ---------- auditoria: auditoria/{id} {em, uid, nome, acao, alvo, detalhe}; só se acrescenta, o Comando lê ---------- */
+  /* versões da escala ordinária: escalaVersoes/{id} = {ini (sexta que abre a semana), n, motivo, dias {AAAA-MM-DD: {itens, publicada}},
+     rodape, em, porUid, porNome}. Cada gravação, publicação ou troca homologada guarda a semana inteira como ficou; nada é alterado
+     nem apagado depois. Com soSeVazia, só grava se a semana ainda não tem versão (estado de antes do controle de versões). */
+  P.inicioSemanaEsc = (iso) => { const d = new Date(iso + "T12:00:00"); return P.isoAdd(iso, -((d.getDay() - 5 + 7) % 7)); };
+  P.versaoEscala = async function (datas, motivo, opt = {}) {
+    const inis = [...new Set(datas.filter(Boolean).map(P.inicioSemanaEsc))];
+    for (const ini of inis) {
+      const ds = [...Array(7).keys()].map((i) => P.isoAdd(ini, i));
+      const docs = await Promise.all(ds.map((d) => P.db.get("escala", d).catch(() => null)));
+      const dias = {}; let rodape = null;
+      ds.forEach((d, i) => { const x = docs[i]; if (!x) return; dias[d] = { itens: x.itens || [], publicada: !!x.publicada }; if (!rodape && x.rodape) rodape = x.rodape; });
+      if (!Object.keys(dias).length) continue;
+      const ult = (await P.db.list("escalaVersoes", [["ini", "==", ini]]).catch(() => [])).sort((a, b) => b.n - a.n)[0];
+      if (opt.soSeVazia && ult) continue;
+      // sem mudança nos nomes nem na publicação: não repete a versão
+      if (ult && JSON.stringify(ult.dias) === JSON.stringify(dias)) continue;
+      const n = (ult?.n || 0) + 1;
+      await P.db.add("escalaVersoes", { ini, n, motivo, ...(opt.detalhe ? { detalhe: opt.detalhe } : {}), dias, rodape: rodape || null,
+        em: P.agora(), porUid: P.me.id, porNome: P.nomeMil(P.me) });
+      for (const d of Object.keys(dias)) await P.db.set("escala", d, { versao: n }, true); // o PDF mostra o número da versão
+    }
+  };
   P.audit = (acao, alvo, detalhe) => !P.me || !P.db ? Promise.resolve() :
     P.db.add("auditoria", { em: P.agora(), uid: P.me.id, nome: P.nomeMil(P.me) || P.me.email || "", acao, alvo: String(alvo || ""), detalhe: String(detalhe || "").slice(0, 500) }).catch(() => {});
   // registra sozinho: exclusões, mudanças de acesso (usuarios) e de parâmetros (config, menos as numerações)

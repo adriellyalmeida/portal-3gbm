@@ -55,6 +55,13 @@ service cloud.firestore {
 
     // designação do serviço do dia (escala: Of de Dia, Adjunto, Auxiliar): quem cadastra lança, todos veem
     // escala de serviço ordinário: quem cadastra lança; o efetivo lê o dia publicado (e as consultas por membrosPub)
+    // versões da escala ordinária: quem cadastra grava e lê; ninguém altera nem apaga
+    match /escalaVersoes/{id} {
+      allow read: if cad();
+      allow create: if cad() && request.resource.data.porUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
     match /escala/{d} {
       allow read: if cad() || (ativo() && (resource.data.get('publicada', false) == true
                                           || request.auth.uid in resource.data.get('membrosPub', [])));

@@ -297,8 +297,11 @@
       const membros = [...new Set(itens.map((i) => i.uid).filter(Boolean))];
       await P.db.update("escala", data, { itens, membros, membrosPub: d.publicada ? membros : [], atualizadoEm: P.agora(), atualizadoPor: P.me.id, atualizadoPorNome: P.nomeMil(P.me) });
     };
+    const datas = [x.data, x.dataColega].filter(Boolean);
+    await P.versaoEscala(datas, "Estado anterior ao controle de versões", { soSeVazia: true }).catch(() => {});
     await trocar(x.data, x.funcao, eu, ele);
     if (x.dataColega) await trocar(x.dataColega, x.funcaoColega, ele, eu);
+    await P.versaoEscala(datas, "Troca de serviço homologada", { detalhe: `${x.colegaNome} no lugar de ${x.nome} (${modTroca(x) === "permuta" ? "permuta" : "autorização"})` }).catch(() => {});
   }
 
   /* ---------- gestão: lista para análise ---------- */
