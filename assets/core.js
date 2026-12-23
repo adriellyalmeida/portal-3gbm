@@ -271,23 +271,72 @@
   P.PERFIS = [["militar", "Militar"], ["b1", "B1 e auxiliares"], ["voluntario", "Voluntário civil"], ["comando", "Comando e Subcomando"]];
   P.perfilDe = (u) => !u ? "militar" : u.perfil || (u.admin ? "comando" : u.posto === "VOL CIVIL" ? "voluntario" : u.b1 || u.auxAdm ? "b1" : "militar");
   P.nomePerfil = (u) => (P.PERFIS.find((p) => p[0] === P.perfilDe(u)) || [0, "Militar"])[1];
-  P.isSys = () => !!P.me?.admin;                                           // administração do sistema
-  P.isAdmin = () => P.isSys() || P.perfilDe(P.me) === "comando";           // funções totais (comando)
-  P.isB1 = () => P.isAdmin() || P.perfilDe(P.me) === "b1";                 // vê tudo, cadastra, dá acessos
-  P.isVol = () => !P.isAdmin() && P.perfilDe(P.me) === "voluntario";
+  // permissões do login (sem olhar o ambiente)
+  const R = P.perm = {
+    sys: () => !!P.me?.admin,
+    admin: () => R.sys() || P.perfilDe(P.me) === "comando",
+    b1: () => R.admin() || P.perfilDe(P.me) === "b1",
+    vol: () => !R.admin() && P.perfilDe(P.me) === "voluntario",
+    cad: () => R.b1() || R.vol(),
+  };
+  /* Ambientes (seletor no cabeçalho): militar (o que é dele), gestão (quem cadastra) e administração
+     (Comando e sistema; a B1 entra só em Usuários e acessos). No ambiente do militar as telas se comportam
+     como para um militar (as funções de gestão somem), mesmo para quem tem mais permissões. */
+  P.AMBIENTES = [["militar", "Militar"], ["gestao", "Gestão"], ["admin", "Administração"]];
+  P.ambientes = () => P.AMBIENTES.map((a) => a[0]).filter((a) => a === "militar" ? !R.vol() : a === "gestao" ? R.cad() : R.b1());
+  P.amb = "militar";
+  const mil = () => P.amb === "militar";
+  P.isSys = () => !mil() && R.sys();                                       // administração do sistema
+  P.isAdmin = () => !mil() && R.admin();                                   // funções totais (comando)
+  P.isB1 = () => !mil() && R.b1();                                         // vê tudo, cadastra, dá acessos
+  P.isVol = () => !mil() && R.vol();
   P.podeCadastrar = () => P.isB1() || P.isVol();                           // escalas, extras, pecúlio, alterações
   P.isAuxAdm = P.podeCadastrar;
+  // tipos de afastamento/dispensa das Solicitações (config/solicitacoes.tiposAfastamento substitui)
+  P.TIPOS_AFAST = ["Férias", "Dispensa médica (atestado)", "Dispensa do serviço", "Luto", "Núpcias", "Licença paternidade/maternidade", "Outro"];
   P.ehVoluntario = (u) => u?.posto === "VOL CIVIL";                        // não tira serviço
 
-  const MODULOS = [
-    { id: "inicio", nome: "Início", href: "" },
-    { id: "livro", nome: "Livro de Partes", href: "livro-de-partes/", pode: () => !P.isVol() },
-    { id: "livro", nome: "Designar serviço", href: "livro-de-partes/#/designar", pode: () => P.isVol() },
-    { id: "escalas", nome: "Escala", href: "escalas/" },
-    { id: "alteracoes", nome: "Alterações", href: "alteracoes/", pode: () => P.podeCadastrar() },
-    { id: "peculio", nome: "Pecúlio", href: "peculio/", pode: () => P.podeCadastrar() },
-    { id: "notificacoes", nome: "Notificações", href: "notificacoes/", pode: () => !P.isVol() },
-  ];
+  // abas de cada ambiente (id = módulo da página)
+  const MODULOS = {
+    militar: [
+      { id: "inicio", nome: "Início", href: "" },
+      { id: "escalas", nome: "Escala", href: "escalas/" },
+      { id: "livro", nome: "Minhas partes", href: "livro-de-partes/" },
+      { id: "notificacoes", nome: "Notificações", href: "notificacoes/" },
+      { id: "solicitacoes", nome: "Solicitações", href: "solicitacoes/" },
+      { id: "meusdados", nome: "Meus dados", href: "meus-dados/" },
+    ],
+    gestao: [
+      { id: "inicio", nome: "Início", href: "" },
+      { id: "escalas", nome: "Escala", href: "escalas/" },
+      { id: "livro", nome: "Livro de Partes", href: "livro-de-partes/", pode: () => !R.vol() },
+      { id: "livro", nome: "Designar serviço", href: "livro-de-partes/#/designar", pode: () => R.vol() },
+      { id: "alteracoes", nome: "Alterações", href: "alteracoes/" },
+      { id: "peculio", nome: "Pecúlio", href: "peculio/" },
+      { id: "notificacoes", nome: "Notificações", href: "notificacoes/", pode: () => !R.vol() },
+      { id: "solicitacoes", nome: "Solicitações", href: "solicitacoes/", pode: () => R.b1() },
+    ],
+    admin: [
+      { id: "admin", nome: "Painel", href: "admin/", pode: () => R.admin() },
+      { id: "usuarios", nome: "Usuários e acessos", href: "admin/#/usuarios" },
+      { id: "permissoes", nome: "Permissões", href: "admin/#/permissoes", pode: () => R.admin() },
+      { id: "parametros", nome: "Parâmetros", href: "admin/#/parametros", pode: () => R.admin() },
+      { id: "auditoria", nome: "Auditoria", href: "admin/#/auditoria", pode: () => R.admin() },
+      { id: "backup", nome: "Backup", href: "admin/#/backup", pode: () => R.admin() },
+      { id: "relatorios", nome: "Relatórios", href: "admin/#/relatorios", pode: () => R.admin() },
+    ],
+  };
+  const ambDoModulo = (m) => Object.keys(MODULOS).filter((a) => MODULOS[a].some((x) => x.id === m));
+  // escolhe o ambiente da página: ?amb=, o último usado, ou o que contém o módulo (gestão antes de militar)
+  function escolherAmb(modulo) {
+    const ok = P.ambientes(), q = new URLSearchParams(location.search).get("amb");
+    let a = ok.includes(q) ? q : localStorage.getItem("amb");
+    if (!ok.includes(a)) a = ok.includes("gestao") ? "gestao" : ok[0];
+    const doMod = ambDoModulo(modulo).filter((x) => ok.includes(x));
+    if (modulo && doMod.length && !doMod.includes(a)) a = doMod.includes("gestao") ? "gestao" : doMod[0];
+    P.amb = a; localStorage.setItem("amb", a);
+  }
+  P.trocarAmb = (a) => { localStorage.setItem("amb", a); location.href = ROOT + (a === "admin" ? (R.admin() ? "admin/" : "admin/#/usuarios") : ""); };
 
   function shell(modulo, titulo, sub) {
     document.body.innerHTML = "";
@@ -299,8 +348,9 @@
         P.h("a", { class: "mark", href: ROOT }, P.h("img", { src: ROOT + "img/3gbm.png?v=2", alt: "" }),
           P.h("div", { class: "mark-t" }, P.h("b", {}, titulo), P.h("span", {}, sub || "3º Grupamento Bombeiro Militar · CBMPA"))),
         who)),
-      P.h("nav", { class: "navbar" }, P.h("div", { class: "in tabs", id: "nav" },
-        MODULOS.filter((m) => !m.pode || m.pode()).map((m) => P.h("a", { class: "tab", href: ROOT + m.href, "aria-current": m.id === modulo ? "page" : null }, m.nome)))),
+      P.me && !P.me.trocarSenha ? P.h("nav", { class: "navbar" }, P.h("div", { class: "in tabs", id: "nav" },
+        (MODULOS[P.amb] || []).filter((m) => !m.pode || m.pode()).map((m) => P.h("a", { class: "tab", href: ROOT + m.href,
+          "aria-current": m.id === modulo || (P.amb === "admin" && m.href.endsWith("#/" + modulo)) ? "page" : null }, m.nome)))) : null,
       P.h("main", { class: "in", id: "main" }));
     return who;
   }
@@ -374,6 +424,7 @@
     garantirEstilo();
     try { P.db = P.DEMO ? await demoInit() : await fbInit(); }
     catch (er) { document.body.textContent = "Não foi possível conectar. Verifique a internet e recarregue a página. (" + er.message + ")"; return; }
+    auditarBanco();
     let iniciou = false;
     P.db.onAuth(async (u) => {
       if (!u) { iniciou = false; P.me = null; return telaLogin(opt.titulo); }
@@ -394,12 +445,36 @@
       }
       P.me = me; iniciou = true;
       if (me.trocarSenha) return telaPrimeiroAcesso(opt.titulo);
+      escolherAmb(opt.modulo);
+      if (!sessionStorage.getItem("entrou")) { sessionStorage.setItem("entrou", "1"); P.audit("Entrada no portal", "", (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "celular" : "computador") + (P.DEMO ? " · demonstração" : "")); }
       const who = shell(opt.modulo, opt.titulo, opt.sub);
-      who.append(P.h("span", {}, P.nomeMil(me) || me.email), P.h("button", { onclick: () => P.db.logout() }, "Sair"));
+      const ambs = P.ambientes();
+      if (ambs.length > 1) who.append(P.h("div", { class: "amb", role: "group", "aria-label": "Ambiente" },
+        ambs.map((a) => P.h("button", { class: a === P.amb ? "on" : "", "aria-pressed": a === P.amb ? "true" : "false", onclick: () => a !== P.amb && P.trocarAmb(a) },
+          P.AMBIENTES.find((x) => x[0] === a)[1]))));
+      who.append(P.h("span", { class: "who-n" }, P.nomeMil(me) || me.email), P.h("button", { onclick: () => P.db.logout() }, "Sair"));
       try { await opt.inicio(P.$("#main")); }
       catch (er) { console.error(er); P.$("#main").append(P.h("div", { class: "note warn" }, "Erro ao carregar: " + (er.message || er))); }
     });
   };
+
+  /* ---------- auditoria: auditoria/{id} {em, uid, nome, acao, alvo, detalhe}; só se acrescenta, o Comando lê ---------- */
+  P.audit = (acao, alvo, detalhe) => !P.me || !P.db ? Promise.resolve() :
+    P.db.add("auditoria", { em: P.agora(), uid: P.me.id, nome: P.nomeMil(P.me) || P.me.email || "", acao, alvo: String(alvo || ""), detalhe: String(detalhe || "").slice(0, 500) }).catch(() => {});
+  // registra sozinho: exclusões, mudanças de acesso (usuarios) e de parâmetros (config, menos as numerações)
+  function auditarBanco() {
+    const d = P.db, del0 = d.del.bind(d), set0 = d.set.bind(d), up0 = d.update.bind(d), add0 = d.add.bind(d);
+    const NUM = ["numeracao", "numMemorando", "numCopia"];
+    const chaves = (o) => Object.keys(o || {}).filter((k) => !/^atualizado|^criado/.test(k)).join(", ");
+    const nota = (c, id, o, novo) => {
+      if (c === "usuarios" && P.me && id !== P.me.id) P.audit(novo ? "Acesso criado" : "Acesso alterado", "usuarios/" + id, [o?.posto, o?.guerra].filter(Boolean).join(" ") + " · " + chaves(o));
+      if (c === "config" && !NUM.includes(id)) P.audit("Parâmetro alterado", "config/" + id, chaves(o));
+    };
+    d.del = async (c, id) => { const r = await del0(c, id); if (c !== "auditoria") P.audit("Exclusão", c + "/" + id); return r; };
+    d.set = async (c, id, o, m) => { const r = await set0(c, id, o, m); nota(c, id, o, !!o?.criadoEm && !m); return r; };
+    d.update = async (c, id, o) => { const r = await up0(c, id, o); nota(c, id, o, false); return r; };
+    d.add = add0;
+  }
 
   /* lista de usuários ativos (cache por página) */
   let usersP = null;

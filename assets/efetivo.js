@@ -1,6 +1,6 @@
 /* Efetivo: leitura da planilha do pecúlio (padroniza e deixa em branco o que precisa de correção),
    importação para peculio/{id} e criação dos acessos (usuarios/{uid}).
-   Usado pela página Pecúlio e por "Efetivo e acessos" (início). Só B1 e administração. */
+   Usado pela página Pecúlio e por Administração › Usuários e acessos. Só B1 e administração. */
 (function () {
   const { h } = P;
   const EF = (window.EF = {});

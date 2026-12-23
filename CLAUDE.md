@@ -24,6 +24,19 @@ Guia para o Claude trabalhar neste repositório. Responda em português.
 - `P.podeCadastrar()`/`cad()` = b1 ou voluntário (Comando incluso).
 - **Militar**: vê só o que o envolve: partes em que está designado e alterações do livro físico em que é Of de Dia ou citado (`envolvidos`).
 
+## Ambientes (seletor no cabeçalho, `P.amb`)
+- **Militar** (todos menos voluntário): Início, Escala, Minhas partes, Notificações, Solicitações, Meus dados. Nesse ambiente `P.isAdmin/isB1/isSys/isVol/podeCadastrar` devolvem false: as telas se comportam como para o militar (só a interface; as regras não mudam). As permissões reais ficam em `P.perm` (`sys`, `admin`, `b1`, `vol`, `cad`).
+- **Gestão** (quem cadastra): Início com pendências, Escala, Livro (vol: Designar serviço), Alterações, Pecúlio, Notificações e Solicitações (B1/Comando).
+- **Administração** (`/admin/`, `assets/admin.js`): Comando e sistema veem Painel, Usuários e acessos, Permissões (matriz), Parâmetros, Auditoria, Backup (JSON de todas as coleções, sem o conteúdo dos arquivos) e Relatórios (CSV). A B1 entra só em Usuários e acessos (a antiga `#/usuarios` do início redireciona).
+- Abas de cada ambiente: `MODULOS` em core.js. O ambiente vem de `?amb=`, do último usado (localStorage `amb`) ou do módulo da página (página só de gestão troca para gestão).
+- Auditoria: `auditoria/{id}` {`em`, `uid`, `nome`, `acao`, `alvo`, `detalhe`}; cada login registra só as suas ações, só o Comando lê, ninguém altera. `P.audit(acao, alvo, detalhe)`; o core registra sozinho exclusões (`P.db.del`), mudanças em `usuarios` de outra pessoa, em `config` (menos numerações) e a entrada no portal (uma por sessão).
+
+## Solicitações (`/solicitacoes/`, `/meus-dados/`, `assets/solicitacoes.js`, `SolApp`)
+- `solicitacoes/{id}`: `tipo` (`dados` | `afastamento` | `troca` | `requerimento`), `uid`/`nome`, `status` (`colega` → `analise` → `deferida` | `indeferida`; `recusada` pelo colega; `cancelada` pelo militar), `historico`, `resposta` {texto, porNome, porUid, em}, `vistoEm`, `anexos` (`arquivos` com `sol: true`).
+- dados: `pecId`, `alteracoes` {campo: novo}, `atual`; deferir grava no Pecúlio. afastamento: `motivo` (`config/solicitacoes.tiposAfastamento` ou `P.TIPOS_AFAST`), `inicio`, `fim`. troca: `data`/`funcao` (serviço publicado do militar), `colegaUid`/`colegaNome`, `dataColega`/`funcaoColega` (opcional); o colega aceita ou recusa; homologar troca os nomes na escala (item ganha `troca`). requerimento: `assunto`, `texto`.
+- B1 e Comando analisam (voluntário não lê: dados de saúde); a decisão vai ao militar como comunicado nas Notificações. Só o Comando exclui.
+- Meus dados: o militar lê o próprio `peculio` (`uid` = login) e pede correção (solicitação `dados`).
+
 ## Livro de Partes
 - `servico/{AAAA-MM-DD}`: `ofDia`, `adjunto`, `auxiliar` (`{uid, nome}`), `membros` [uids], `numero` (sequência anual em `config/numeracao`). Lançado pela B1. Define quem acessa a parte.
 - `partes/{AAAA-MM-DD}`: `status` (`aberta` → `revisao` → `fechada` → `assinada` → `visada`), `conteudo` (seções I–X), `juntada` (anexos), `cientes` (por participação), `pdf.original|assinado|final`, `versao` (conferência de edição simultânea), `historico`.

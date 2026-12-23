@@ -101,3 +101,9 @@ dialog .dlg{padding:18px;display:flex;flex-direction:column;gap:14px}
 .dd-item{padding:8px 10px;cursor:pointer;font-size:15px;border-bottom:1px solid var(--line)}
 .dd-item:last-child{border-bottom:0}
 .dd-item.on,.dd-item:hover{background:var(--sunk)}
+
+/* seletor de ambiente (Militar | Gestão | Administração) */
+.amb{display:inline-flex;border:1px solid rgba(255,255,255,.55);border-radius:6px;overflow:hidden}
+.amb button{border:0;border-radius:0;background:transparent;color:inherit;padding:6px 10px;font-size:13px;font-weight:700}
+.amb button.on{background:#fff;color:var(--brand,#c8221a)}
+@media (max-width:720px){.band .who{flex-wrap:wrap;justify-content:flex-end;gap:6px}.who-n{display:none}}

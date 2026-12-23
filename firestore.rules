@@ -99,7 +99,9 @@ service cloud.firestore {
     }
 
     match /peculio/{id} {
-      allow read, create, update: if cad();
+      // o militar lê o próprio cadastro (Meus dados); correções vêm por solicitação
+      allow read: if cad() || (ativo() && resource.data.get('uid', '') == request.auth.uid);
+      allow create, update: if cad();
       allow delete: if admin();
     }
 
@@ -139,10 +141,36 @@ service cloud.firestore {
 
     // arquivos (anexos e PDFs), guardados em pedaços na subcoleção c
     // (anexos da justificativa de um memorando: campo notif; leem só quem enviou, B1 e Comando)
+    // solicitações do militar (dados, afastamento/dispensa, troca de serviço, requerimento): B1 e Comando analisam
+    // (o voluntário não lê: pode haver dados de saúde). O militar abre e cancela as suas; o colega aceita ou recusa a troca.
+    match /solicitacoes/{id} {
+      allow read: if b1() || (ativo() && (resource.data.uid == request.auth.uid || resource.data.get('colegaUid', '') == request.auth.uid));
+      allow create: if ativo() && request.resource.data.uid == request.auth.uid
+        && ((request.resource.data.tipo == 'troca' && request.resource.data.status == 'colega'
+             && request.resource.data.get('colegaUid', '') != request.auth.uid)
+          || (request.resource.data.tipo in ['dados', 'afastamento', 'requerimento'] && request.resource.data.status == 'analise'));
+      allow update: if b1()
+        || (ativo() && resource.data.uid == request.auth.uid && resource.data.status in ['colega', 'analise']
+            && muda().hasOnly(['status', 'canceladaEm', 'historico']) && request.resource.data.status == 'cancelada')
+        || (ativo() && resource.data.uid == request.auth.uid && resource.data.status in ['deferida', 'indeferida', 'recusada']
+            && muda().hasOnly(['vistoEm']))
+        || (ativo() && resource.data.get('colegaUid', '') == request.auth.uid && resource.data.status == 'colega'
+            && muda().hasOnly(['status', 'colegaResp', 'colegaEm', 'historico']) && request.resource.data.status in ['analise', 'recusada']);
+      allow delete: if admin();
+    }
+
+    // auditoria: todo login ativo registra as próprias ações; só o Comando lê; ninguém altera nem apaga
+    match /auditoria/{id} {
+      allow read: if admin();
+      allow create: if ativo() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['em', 'uid', 'nome', 'acao', 'alvo', 'detalhe']);
+      allow update, delete: if false;
+    }
+
     match /arquivos/{id} {
       allow read: if b1() || (signed() && resource.data.get('uid', '') == request.auth.uid) || membro(resource.data.parte);
       allow create: if ativo() && request.resource.data.uid == request.auth.uid
-        && (admin() || request.resource.data.get('notif', '') != '' || membro(request.resource.data.parte));
+        && (admin() || request.resource.data.get('notif', '') != '' || request.resource.data.get('sol', false) == true || membro(request.resource.data.parte));
       allow delete: if admin() || (signed() && resource.data.uid == request.auth.uid)
         || (membro(resource.data.parte) && parteAberta(resource.data.parte));
       match /c/{n} {

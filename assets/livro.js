@@ -163,7 +163,7 @@
       if (sem.length) aviso.replaceChildren(h("details", { class: "note warn" },
         h("summary", {}, `${sem.length} militar(es) do Pecúlio não aparecem nas listas porque não têm login ativo`),
         h("p", { class: "small" }, sem.map((p) => `${p.posto} ${p.guerra}` + (!p.email ? " (sem e-mail)" : p.uid ? " (login desativado)" : "")).join(" · ")),
-        h("p", { class: "small" }, P.isB1() ? ["Corrija o e-mail no ", h("a", { href: "../peculio/" }, "Pecúlio"), " e crie o acesso em ", h("a", { href: "../#/usuarios" }, "Efetivo e acessos"), "."]
+        h("p", { class: "small" }, P.isB1() ? ["Corrija o e-mail no ", h("a", { href: "../peculio/" }, "Pecúlio"), " e crie o acesso em ", h("a", { href: "../admin/#/usuarios" }, "Administração › Usuários e acessos"), "."]
           : "Peça à B1 para criar o acesso (o e-mail precisa estar correto no Pecúlio).")));
     }).catch(() => {});
     main.append(aviso, h("section", { class: "panel" }, h("div", { class: "scroll" }, h("table", { class: "t" },

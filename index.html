@@ -7,11 +7,11 @@
 <link rel="icon" href="img/icone-192.png?v=2">
 <link rel="apple-touch-icon" href="img/icone-192.png?v=2">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Source+Sans+3:wght@400;600;700&family=IBM+Plex+Mono:wght@500&display=swap">
-<link rel="stylesheet" href="assets/portal.css?v=20261219b">
+<link rel="stylesheet" href="assets/portal.css?v=20261223a">
 </head><body>
-<script src="firebase-config.js?v=20261219b"></script>
-<script src="assets/core.js?v=20261219b"></script>
-<script src="assets/efetivo.js?v=20261219b"></script>
+<script src="firebase-config.js?v=20261223a"></script>
+<script src="assets/core.js?v=20261223a"></script>
+<script src="assets/efetivo.js?v=20261223a"></script>
 <script>
 /* Página inicial do portal: "meu serviço", módulos e cadastro do efetivo (B1/administração). */
 const { h } = P;
@@ -25,18 +25,61 @@ async function inicio(main) {
 function rota(root) {
   const main = h("div", { style: "display:flex;flex-direction:column;gap:18px" });
   root.replaceChildren(main);
-  if (location.hash === "#/usuarios" && P.isB1()) return telaUsuarios(main);
+  if (location.hash === "#/usuarios") return location.replace("admin/#/usuarios"); // endereço antigo
+  if (P.amb === "gestao") return telaGestao(main);
   telaInicio(main);
 }
 
+/* ---------- ambiente de gestão: pendências e atalhos ---------- */
+async function telaGestao(main) {
+  main.append(h("h2", {}, "Gestão · Olá, " + (P.me.guerra || "")));
+  const pend = h("div", { class: "lines" }, h("p", { class: "muted small" }, "Conferindo pendências…"));
+  main.append(h("section", { class: "panel" }, h("h3", {}, "Pendências"), pend));
+  const tile = (href, t, d) => h("a", { class: "tile", href }, h("b", {}, t), h("span", { class: "muted small" }, d));
+  main.append(h("div", { class: "tiles" },
+    tile("escalas/", "Escala", "Importar, lançar e publicar a escala de serviço ordinário."),
+    P.isVol() ? tile("livro-de-partes/#/designar", "Designar serviço", "Of de Dia, Adjunto e Auxiliar do Livro de Partes.")
+      : tile("livro-de-partes/", "Livro de Partes", P.isAdmin() ? "Todas as partes, ciente, visto e arquivo em PDF." : "Todas as partes (consulta) e designação do serviço."),
+    tile("alteracoes/", "Alterações", "Lançamento das participações do livro, providências e documentos."),
+    tile("peculio/", "Pecúlio", "Efetivo do 3º GBM e militares externos."),
+    P.isB1() ? tile("notificacoes/", "Notificações", "Memorandos enviados, comunicados e acompanhamento.") : null,
+    P.isB1() ? tile("solicitacoes/", "Solicitações", "Analisar os pedidos do efetivo.") : null,
+    h("div", { class: "tile off" }, h("b", {}, "Extras"), h("span", { class: "muted small" }, "Em breve"))));
+
+  const itens = [];
+  const item = (n, txt, href, cls) => n ? itens.push(h("a", { href, class: "row spread", style: "color:inherit;text-decoration:none" },
+    h("span", {}, txt), h("span", { class: "chip " + (cls || "warn") }, String(n)))) : null;
+  const ok = (p) => p.catch(() => []);
+  const hoje = P.hoje();
+  const sexta = (iso) => { const d = new Date(iso + "T12:00:00"); return P.isoAdd(iso, -((d.getDay() - 5 + 7) % 7)); };
+  const semAtual = sexta(hoje), semProx = P.isoAdd(semAtual, 7);
+  const [sols, alts, nots, esc, partes, pecs, exts] = await Promise.all([
+    P.isB1() ? ok(P.db.list("solicitacoes", [["status", "==", "analise"]])) : [],
+    ok(P.db.list("alteracoes")).then((l) => l.filter((a) => !a.despachado)),
+    P.isB1() ? ok(P.db.list("notificacoes", [["tipo", "==", "memorando"]])) : [],
+    ok(P.db.list("escala", [["data", ">=", semAtual], ["data", "<=", P.isoAdd(semProx, 6)]])),
+    P.isB1() ? ok(P.db.list("partes", [["status", "in", ["revisao", "fechada", "assinada"]]])) : [],
+    ok(P.db.list("peculio")), ok(P.db.list("externos"))]);
+  item(sols.length, "Solicitações aguardando análise", "solicitacoes/");
+  item(alts.length, P.isAdmin() ? "Alterações aguardando seu despacho ou ciente" : "Alterações aguardando despacho do Comando", "alteracoes/");
+  item(nots.filter((n) => !n.resposta && n.prazoAte && n.prazoAte < P.agora()).length, "Memorandos com prazo vencido sem justificativa", "notificacoes/#/memorandos", "red");
+  item(nots.filter((n) => !n.cienteEm).length, "Memorandos sem ciente do militar", "notificacoes/#/memorandos");
+  const dias = (ini) => esc.filter((d) => d.data >= ini && d.data <= P.isoAdd(ini, 6));
+  if (!dias(semProx).length) itens.push(h("a", { href: "escalas/#/semana/" + semProx, class: "row spread", style: "color:inherit;text-decoration:none" },
+    h("span", {}, `Escala de ${P.dataBR(semProx)} a ${P.dataBR(P.isoAdd(semProx, 6))} ainda não lançada`), h("span", { class: "chip warn" }, "lançar")));
+  for (const ini of [semAtual, semProx]) { const n = dias(ini).filter((d) => !d.publicada).length;
+    item(n, `Dias não publicados na escala de ${P.dataBR(ini)} a ${P.dataBR(P.isoAdd(ini, 6))}`, "escalas/#/semana/" + ini); }
+  if (P.isAdmin()) item(partes.filter((p) => p.status === "assinada").length, "Partes aguardando seu visto", "livro-de-partes/", "red");
+  item(partes.filter((p) => p.status !== "assinada").length, "Partes em revisão ou aguardando assinatura do Of de Dia", "livro-de-partes/", "info");
+  if (window.EF) item(pecs.filter((p) => EF.pendencias(p).length).length, "Militares do Pecúlio com campos a completar", "peculio/");
+  item(pecs.filter((p) => !p.uid && p.posto !== "VOL CIVIL" && !["TRANSFERIDO", "INATIVO"].includes(p.situacao)).length, "Militares do Pecúlio sem login", P.isB1() ? "admin/#/usuarios" : "peculio/", "info");
+  item(exts.filter((x) => !x.unidade).length, "Militares externos sem unidade", "peculio/#/externos");
+  pend.replaceChildren(...(itens.length ? itens : [h("p", { class: "muted" }, "Nenhuma pendência. ✓")]));
+}
+
+/* ---------- ambiente do militar ---------- */
 async function telaInicio(main) {
   main.append(h("h2", {}, "Olá, " + (P.me.guerra || "")));
-  if (P.isVol()) return main.append(h("div", { class: "tiles" },
-    h("a", { class: "tile", href: "escalas/" }, h("b", {}, "Escala"), h("span", { class: "muted small" }, "Escala de serviço ordinário: importar, lançar e conferir.")),
-    h("a", { class: "tile", href: "livro-de-partes/#/designar" }, h("b", {}, "Designar serviço"), h("span", { class: "muted small" }, "Of de Dia, Adjunto e Auxiliar do Livro de Partes.")),
-    h("div", { class: "tile off" }, h("b", {}, "Extras"), h("span", { class: "muted small" }, "Em breve")),
-    h("a", { class: "tile", href: "peculio/" }, h("b", {}, "Pecúlio"), h("span", { class: "muted small" }, "Dados do efetivo.")),
-    h("a", { class: "tile", href: "alteracoes/" }, h("b", {}, "Alterações"), h("span", { class: "muted small" }, "Lançamento das participações do livro."))));
   // notificações pendentes (memorando sem resposta, comunicado não lido)
   const avisoNotif = h("div", {});
   main.append(avisoNotif);
@@ -47,17 +90,26 @@ async function telaInicio(main) {
   }).catch(() => {});
   const meu = h("section", { class: "panel" }, h("h3", {}, "Meu serviço"), h("p", { class: "muted small" }, "Carregando…"));
   main.append(meu);
+  // solicitações abertas do militar
+  const avisoSol = h("div", {});
+  main.append(avisoSol);
+  P.db.list("solicitacoes", [["uid", "==", P.me.id]]).then((ls) => {
+    const ab = ls.filter((x) => ["colega", "analise"].includes(x.status)).length;
+    const resp = ls.filter((x) => ["deferida", "indeferida", "recusada"].includes(x.status) && !x.vistoEm).length;
+    if (ab || resp) avisoSol.replaceChildren(h("a", { class: "note info", href: "solicitacoes/", style: "display:block;text-decoration:none;color:inherit" },
+      ab ? h("b", {}, `${ab} solicitação(ões) em andamento. `) : null, resp ? `${resp} com resposta nova. ` : "", "Toque para abrir."));
+  }).catch(() => {});
+  // pedidos de troca de serviço que esperam a sua resposta
+  P.db.list("solicitacoes", [["colegaUid", "==", P.me.id], ["status", "==", "colega"]]).then((ls) => {
+    if (ls.length) avisoSol.after(h("a", { class: "note warn", href: "solicitacoes/#/trocas", style: "display:block;text-decoration:none;color:inherit" },
+      h("b", {}, `${ls.length} pedido(s) de troca de serviço aguardando a sua resposta.`), " Toque para abrir."));
+  }).catch(() => {});
   const tiles = h("div", { class: "tiles" },
-    h("a", { class: "tile", href: "livro-de-partes/" }, h("b", {}, "Livro de Partes"),
-      h("span", { class: "muted small" }, P.isAdmin() ? "Todas as partes, visto e arquivo em PDF." : P.isB1() ? "Todas as partes (consulta) e escala de serviço." : "Partes em que você está de serviço.")),
-    P.isAuxAdm() ? h("a", { class: "tile", href: "alteracoes/" }, h("b", {}, "Alterações"),
-      h("span", { class: "muted small" }, "Lançamento das participações do livro, providências e filtros.")) : null,
-    h("a", { class: "tile", href: "escalas/" }, h("b", {}, "Escala"), h("span", { class: "muted small" }, P.podeCadastrar() ? "Escala de serviço ordinário: importar, lançar e publicar." : "Escala de serviço publicada e os seus próximos serviços.")),
-    h("div", { class: "tile off" }, h("b", {}, "Extras"), h("span", { class: "muted small" }, "Em breve")),
-    h("a", { class: "tile", href: "notificacoes/" }, h("b", {}, "Notificações"),
-      h("span", { class: "muted small" }, P.isB1() ? "Memorandos enviados, comunicados e as suas." : "Memorandos e comunicados para você.")),
-    P.isB1() ? h("a", { class: "tile", href: "peculio/" }, h("b", {}, "Pecúlio"), h("span", { class: "muted small" }, "Dados do efetivo: documentos, contato, endereço e datas.")) : null,
-    P.isB1() ? h("a", { class: "tile", href: "#/usuarios" }, h("b", {}, "Efetivo e acessos"), h("span", { class: "muted small" }, "Cadastrar militares e criar logins.")) : null);
+    h("a", { class: "tile", href: "escalas/" }, h("b", {}, "Escala"), h("span", { class: "muted small" }, "Escala de serviço publicada e os seus próximos serviços.")),
+    h("a", { class: "tile", href: "livro-de-partes/" }, h("b", {}, "Minhas partes"), h("span", { class: "muted small" }, "Partes em que você está de serviço e alterações que citam você.")),
+    h("a", { class: "tile", href: "notificacoes/" }, h("b", {}, "Notificações"), h("span", { class: "muted small" }, "Memorandos e comunicados para você.")),
+    h("a", { class: "tile", href: "solicitacoes/" }, h("b", {}, "Solicitações"), h("span", { class: "muted small" }, "Atualização de dados, afastamento, troca de serviço e requerimentos.")),
+    h("a", { class: "tile", href: "meus-dados/" }, h("b", {}, "Meus dados"), h("span", { class: "muted small" }, "Seus dados funcionais no Pecúlio.")));
   main.append(tiles);
 
   // próximos serviços na escala publicada
@@ -92,115 +144,6 @@ async function telaInicio(main) {
   }
 }
 
-/* ---------- efetivo e acessos ---------- */
-async function telaUsuarios(main) {
-  main.append(h("div", { class: "row spread" }, h("h2", {}, "Efetivo e acessos"), h("a", { class: "btn", href: "#" }, "Voltar")));
-  const lista = h("section", { class: "panel" }, h("p", { class: "muted" }, "Carregando…"));
-  main.append(formUsuario(null, () => render()), EF.formImportar(() => render()), lista);
-  async function render() {
-    const us = (await P.db.list("usuarios")).sort(P.ordemMil);
-    lista.innerHTML = "";
-    const busca = h("input", { type: "search", placeholder: "Buscar por nome, posto ou e-mail" });
-    const tb = h("tbody"), sel = new Set(), adm = P.isAdmin();
-    const btExcl = h("button", { class: "ghost danger", style: adm ? "" : "display:none", onclick: () => excluir(us.filter((u) => sel.has(u.id))) });
-    const marcar = () => { btExcl.disabled = !sel.size; btExcl.textContent = `Excluir acesso dos selecionados (${sel.size})`; };
-    const desenha = () => {
-      tb.innerHTML = "";
-      const q = busca.value.toLowerCase();
-      for (const u of us.filter((u) => !q || JSON.stringify([u.posto, u.guerra, u.nome, u.email]).toLowerCase().includes(q)))
-        tb.append(h("tr", {},
-          adm ? h("td", {}, u.id === P.me.id || (u.admin && !P.isSys()) ? null : h("input", { type: "checkbox", "aria-label": "Selecionar", checked: sel.has(u.id),
-            onchange: (ev) => { ev.target.checked ? sel.add(u.id) : sel.delete(u.id); marcar(); } })) : null,
-          h("td", {}, h("b", {}, P.nomeMil(u)), h("div", { class: "small muted" }, u.nome || "")),
-          h("td", { class: "small" }, u.email),
-          h("td", {}, u.admin ? h("span", { class: "chip red" }, "Adm sistema") : null, " ",
-            P.perfilDe(u) !== "militar" ? h("span", { class: "chip " + ({ comando: "red", b1: "info", voluntario: "warn" }[P.perfilDe(u)]) }, P.nomePerfil(u)) : null, " ",
-            u.ativo === false ? h("span", { class: "chip" }, "Inativo") : u.trocarSenha ? h("span", { class: "chip warn" }, "1º acesso") : h("span", { class: "chip ok" }, "Ativo")),
-          h("td", {}, P.isAdmin() || (!u.admin && P.perfilDe(u) !== "comando") ? h("button", { class: "ghost", onclick: () => editar(u) }, "Editar") : null)));
-    };
-    busca.oninput = desenha; marcar();
-    lista.append(h("div", { class: "row spread" }, h("h3", {}, us.length + " cadastrados"), h("div", { class: "row grow", style: "max-width:640px;justify-content:flex-end" }, btExcl, busca)),
-      h("div", { class: "scroll" }, h("table", { class: "t" }, h("thead", {}, h("tr", {}, adm ? h("th", {}) : null, h("th", {}, "Militar"), h("th", {}, "E-mail"), h("th", {}, "Situação"), h("th", {}))), tb)));
-    desenha();
-  }
-  async function editar(u) {
-    const f = campos(u);
-    const r = await P.dialogo("Editar " + P.nomeMil(u), h("div", { class: "gf" }, f.el,
-      h("label", { class: "ck" }, f.ativo, "Ativo no portal")),
-      [["Cancelar"], ...(P.isAdmin() && u.id !== P.me.id && (!u.admin || P.isSys()) ? [["Excluir acesso", "excluir"]] : []), ...(P.DEMO ? [] : [["Enviar e-mail de nova senha", "reset"]]), ["Salvar", "ok", "primary"]]);
-    if (r === "excluir") return excluir([u]);
-    if (r === "reset") { await P.db.resetSenha(u.email); return P.toast("E-mail de redefinição enviado para " + u.email); }
-    if (r !== "ok") return;
-    const d = f.dados();
-    if (!d.guerra || !d.posto) return P.toast("Posto e nome de guerra são obrigatórios.", true);
-    const patch = { posto: d.posto, quadro: d.quadro, guerra: d.guerra, nome: d.nome, perfil: d.perfil, b1: P.DEL, auxAdm: P.DEL, ativo: f.ativo.checked };
-    if (P.isSys()) patch.admin = d.admin;
-    await P.db.update("usuarios", u.id, patch);
-    P.toast("Salvo."); P.usuarios(true); render();
-  }
-  /* exclui o perfil do portal (a pessoa não entra mais); a conta de login no Firebase só sai pelo console */
-  async function excluir(lista) {
-    lista = lista.filter((u) => u.id !== P.me.id);
-    if (!lista.length) return;
-    const nomes = lista.slice(0, 8).map(P.nomeMil).join(", ") + (lista.length > 8 ? ` e mais ${lista.length - 8}` : "");
-    if (!confirm(`Excluir o acesso de ${lista.length} militar(es)?\n${nomes}\n\nEles deixam de entrar no portal. O pecúlio e o que já foi lançado no livro continuam.`)) return;
-    let ok = 0;
-    for (const u of lista) {
-      try {
-        for (const pc of await P.db.list("peculio", [["uid", "==", u.id]]).catch(() => [])) await P.db.update("peculio", pc.id, { uid: P.DEL });
-        await P.db.del("usuarios", u.id); ok++;
-      } catch (er) { P.toast(P.nomeMil(u) + ": " + msgErro(er), true); }
-    }
-    P.usuarios(true); render();
-    P.toast(`${ok} acesso(s) excluído(s).` + (P.DEMO ? "" : " Para usar o mesmo e-mail num novo login, apague também a conta em Firebase › Authentication."));
-  }
-  render();
-}
-function campos(u) {
-  u = u || {};
-  const posto = h("select", {}, h("option", { value: "" }, "—"), P.POSTOS.map((p) => h("option", { value: p }, p)));
-  posto.value = u.posto || "";
-  const quadro = h("input", { value: u.quadro || "", placeholder: "QOBM, BM, BM RR…" });
-  posto.onchange = () => { if (!quadro.value && posto.value !== "VOL CIVIL") quadro.value = P.ehOficial({ posto: posto.value }) ? "QOBM" : "BM"; };
-  const guerra = h("input", { value: u.guerra || "" }), nome = h("input", { value: u.nome || "" });
-  // B1 dá os perfis militar, B1 e voluntário; Comando e Subcomando só quem tem todas as funções
-  const perfil = h("select", {}, P.PERFIS.map(([v, t]) => h("option", { value: v, disabled: v === "comando" && !P.isAdmin() }, t)));
-  perfil.value = P.perfilDe(u);
-  posto.addEventListener("change", () => { if (posto.value === "VOL CIVIL") perfil.value = "voluntario"; else if (perfil.value === "voluntario") perfil.value = "militar"; });
-  const admin = h("input", { type: "checkbox", checked: u.admin });
-  const ativo = h("input", { type: "checkbox", checked: u.ativo !== false });
-  return {
-    ativo,
-    el: [h("label", { class: "f" }, "Posto/graduação", posto), h("label", { class: "f" }, "Quadro", quadro),
-      h("label", { class: "f" }, "Nome de guerra", guerra), h("label", { class: "f" }, "Nome completo", nome),
-      h("label", { class: "f" }, "Perfil de acesso", perfil),
-      P.isSys() ? h("label", { class: "ck" }, admin, "Administração do sistema") : null,
-      h("p", { class: "small muted", style: "grid-column:1/-1" }, "Militar: vê o que é dele. B1 e auxiliares: veem tudo, cadastram e dão acessos, sem excluir. Voluntário civil: cadastra escalas, extras, pecúlio e alterações, sem excluir. Comando e Subcomando: todas as funções.")],
-    dados: () => ({ posto: posto.value, quadro: quadro.value.trim(), guerra: guerra.value.trim(), nome: nome.value.trim(), perfil: perfil.value, admin: admin.checked }),
-  };
-}
-function formUsuario(_, pronto) {
-  const f = campos(null);
-  const email = h("input", { type: "email", placeholder: "email@exemplo.com" });
-  const senha = h("input", { value: "3gbm" + Math.floor(1000 + Math.random() * 9000) });
-  return h("details", { class: "sec" }, h("summary", {}, "+ Novo militar"),
-    h("form", { class: "body", onsubmit: async (ev) => {
-      ev.preventDefault();
-      const d = f.dados();
-      if (!d.posto || !d.guerra || !email.value) return P.toast("Preencha posto, nome de guerra e e-mail.", true);
-      if (senha.value.length < 6) return P.toast("Senha provisória com pelo menos 6 caracteres.", true);
-      try {
-        await criar({ ...d, email: email.value }, senha.value);
-        P.toast("Acesso criado. Envie ao militar o e-mail e a senha provisória: " + senha.value);
-        ev.target.reset(); pronto();
-      } catch (er) { P.toast(msgErro(er), true); }
-    } },
-      h("div", { class: "gf" }, f.el, h("label", { class: "f" }, "E-mail (login)", email), h("label", { class: "f" }, "Senha provisória", senha)),
-      h("p", { class: "small muted" }, "No primeiro acesso o militar confere os dados e troca a senha."),
-      h("div", {}, h("button", { class: "primary" }, "Criar acesso"))));
-}
-const criar = (d, senha) => EF.criarAcesso(d, senha);
-const msgErro = (er) => EF.msgErro(er);
 P.boot({ modulo: "inicio", titulo: "Portal 3º GBM", inicio });
 </script>
 </body></html>
